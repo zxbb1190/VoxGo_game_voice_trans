@@ -35,6 +35,7 @@ from voxgo.translation import (
     should_skip_translation_for_language,
 )
 from voxgo.update.checker import UpdateSettings
+from voxgo.update.patch_client import displayed_version
 from voxgo.i18n import language_label, normalize_ui_language, ui_text
 from voxgo.config.loader import (
     apply_language_runtime_policy,
@@ -55,6 +56,7 @@ from voxgo.mobile.runtime import MobileRuntime
 from voxgo.update.runtime import UpdateRuntime
 from voxgo.runtime.banner import print_startup_banner
 from voxgo.runtime.cuda_runtime import (
+    cuda_device_available,
     detect_nvidia_gpu,
     download_and_install_cuda_runtime,
     has_local_cuda_runtime,
@@ -67,6 +69,7 @@ from voxgo.runtime.priority import (
     apply_game_friendly_thread_priority,
 )
 from voxgo.runtime.settings_controller import OverlaySettingsController
+from voxgo.runtime.work_items import VisibleSubtitleLatency
 from voxgo.diagnostics.reporter import DiagnosticsReporter
 from voxgo.asr.pipeline import SpeechPipeline
 from voxgo.audio.benchmark import BenchmarkAudioOptions, resolve_benchmark_audio_path
@@ -147,6 +150,7 @@ class VoxGoApp:
         self._event_bus.subscribe(TranscriptReady, self._handle_transcript_ready)
         self._event_bus.subscribe(TranslationReady, self._handle_translation_ready)
         self._latency_traces = {}
+        self._visible_latency = VisibleSubtitleLatency()
         self._last_latency_summary = {}
         self._last_audio_device = (
             self.config.audio.input_device_id,
@@ -268,6 +272,7 @@ class VoxGoApp:
 
     def _apply_benchmark_game_mode(self):
         self.config.audio.latency_mode = LATENCY_MODE_FAST
+        self.config.whisper.device = "cpu"
         benchmark_asr_impact_mode = str(getattr(self, "_benchmark_asr_impact_mode", "") or "").strip()
         if benchmark_asr_impact_mode:
             self.config.whisper.asr_impact_mode = benchmark_asr_impact_mode
@@ -650,11 +655,14 @@ class VoxGoApp:
 
     def _notify_recognition_device_fallback(self, reason: str, message: str):
         logger.warning("recognition device fallback: reason={}, message={}", reason, message)
+        recognizer = self._speech_recognizer
+        if recognizer and recognizer.config.device == "auto" and self._startup_signals:
+            self._startup_signals.auto_cpu_fallback.emit()
         self._notify_user("识别设备已降级到 CPU", message, "警告")
 
     def _prepare_cuda_runtime_for_gpu_selection(self, ui_language: str) -> bool:
         ui_language = normalize_ui_language(ui_language)
-        if has_local_cuda_runtime():
+        if cuda_device_available() and has_local_cuda_runtime():
             return True
 
         detection = detect_nvidia_gpu()
@@ -687,7 +695,8 @@ class VoxGoApp:
             )
             return False
 
-        self._start_cuda_runtime_download(ui_language, adapter_names)
+        if not has_local_cuda_runtime():
+            self._start_cuda_runtime_download(ui_language, adapter_names)
         return True
 
     def _start_cuda_runtime_download(self, ui_language: str, adapter_names: str):
@@ -898,6 +907,7 @@ class VoxGoApp:
         class StartupSignals(QObject):
             backend_ready = pyqtSignal()
             backend_failed = pyqtSignal(str)
+            auto_cpu_fallback = pyqtSignal()
 
             def __init__(self, owner):
                 super().__init__()
@@ -911,6 +921,14 @@ class VoxGoApp:
             def handle_backend_startup_failure(self, message: str):
                 self._owner._handle_backend_startup_failure(message)
 
+            @pyqtSlot()
+            def update_auto_cpu_controls(self):
+                app = self._owner
+                if app.config.whisper.device == "auto" and app._speech_recognizer.runtime_device == "cpu":
+                    app.config.whisper.auto_cpu_fallback = True
+                    if app._overlay and app._overlay._settings_dialog:
+                        app._overlay._settings_dialog.refresh_recognition_controls()
+
         self._qt_app = QApplication.instance() or QApplication(sys.argv)
         from voxgo.i18n import set_qt_ui_language
         set_qt_ui_language(self._ui_language())
@@ -922,6 +940,7 @@ class VoxGoApp:
             self._qt_app.setWindowIcon(QIcon(str(icon_path)))
         self._app_icon = QIcon(str(icon_path)) if icon_path.exists() else QIcon()
         self._startup_signals = StartupSignals(self)
+        self._startup_signals.auto_cpu_fallback.connect(self._startup_signals.update_auto_cpu_controls, Qt.QueuedConnection)
         self._startup_signals.backend_ready.connect(
             self._startup_signals.finish_backend_startup,
             Qt.QueuedConnection,
@@ -943,7 +962,7 @@ class VoxGoApp:
             app_config=self.config.app,
             debug_config=self.config.debug,
             update_config=self.config.update,
-            app_version=APP_VERSION,
+            app_version=displayed_version(APP_VERSION),
             runtime_dir=str(self._runtime_dir()),
             get_last_latency_summary=self._get_last_latency_summary,
             on_settings_changed=self._apply_overlay_settings,
@@ -956,6 +975,8 @@ class VoxGoApp:
         )
         self._overlay.model_recovery_requested.connect(self._request_model_recovery)
         self._overlay.presentation_changed.connect(self._save_overlay_presentation)
+        self._overlay.subtitle_mode_used.connect(lambda mode: self._analytics_call('record_subtitle_presented', mode))
+        self._overlay.subtitle_first_paint.connect(self._on_subtitle_first_paint)
         from voxgo.ui.live_check import FirstSuccessController
         self._first_success = FirstSuccessController(self)
         if self._pending_model_download_progress is not None:
@@ -1080,6 +1101,9 @@ class VoxGoApp:
         if saved is False:
             # A new installation must not start Full before setup is durable.
             self.config.app.setup_completed = False
+        else:
+            self._record_first_run_stage('saved')
+            self._analytics_call('first_setup_saved')
         self._refresh_cached_settings()
         ui_language = self._ui_language()
         self._notify_user(
@@ -1354,6 +1378,7 @@ class VoxGoApp:
                 copy.deepcopy(self._speech_runtime_config().whisper),
                 self._notify_model_download_progress,
                 self._notify_recognition_device_fallback,
+                inference_device_callback=lambda device: self._analytics_call("record_asr_device", device),
             )
             if getattr(self, '_reset_whisper_cache', False):
                 self._reset_whisper_cache = False
@@ -1512,6 +1537,8 @@ class VoxGoApp:
         if not trace:
             return
         trace.overlay_updated_at = time.time()
+        if trace.voice_end_monotonic:
+            self._visible_latency.await_paint(item_id, trace.voice_end_monotonic)
         self._last_latency_summary = trace.summary_ms()
         if getattr(self.config.debug, "enabled", False):
             logger.info(
@@ -1532,8 +1559,13 @@ class VoxGoApp:
                 self._last_latency_summary.get("fast_path_ready", False),
             )
 
+    def _on_subtitle_first_paint(self, item_id):
+        elapsed = self._visible_latency.painted(item_id, time.monotonic())
+        if elapsed is not None and self.config.debug.enabled:
+            logger.info("[延迟] item={} voice_to_paint={}ms", item_id, elapsed)
+
     def _get_last_latency_summary(self) -> dict:
-        return dict(self._last_latency_summary or {})
+        return {**(self._last_latency_summary or {}), **self._visible_latency.summary()}
 
     def _broadcast_to_mobile(self, original: str, translated: str):
         self._mobile.broadcast_translation(original, translated)
@@ -1545,11 +1577,20 @@ class VoxGoApp:
     def _print_banner(self):
         print_startup_banner(self.config, self._mobile.get_mobile_url())
 
+    def _record_first_run_stage(self, stage):
+        try:
+            basic = getattr(self, '_basic_telemetry', None)
+            if basic:
+                basic.record_first_run(stage, self.config.app)
+        except Exception:
+            logger.debug('First-run telemetry unavailable')
+
     def start(self):
         # Basic has its own lifecycle; failure or revocation of Full cannot gate it.
         try:
             from voxgo.analytics.basic import BasicTelemetry
             self._basic_telemetry = BasicTelemetry(self._runtime_dir(), APP_VERSION)
+            self._record_first_run_stage('started')
         except Exception:
             self._basic_telemetry = None
             logger.debug('Basic telemetry startup failed')
@@ -1578,8 +1619,13 @@ class VoxGoApp:
                     "状态",
                 )
                 if self._overlay:
-                    self._overlay.show_first_run_wizard(self._start_backend_after_setup)
+                    if self._overlay.show_first_run_wizard(self._start_backend_after_setup):
+                        self._record_first_run_stage('wizard')
 
+            if getattr(sys, 'frozen', False) and os.environ.get('VOXGO_TRIAL_TOKEN'):
+                from PyQt5.QtCore import QTimer
+                from voxgo.update.patch_client import acknowledge_startup
+                QTimer.singleShot(0, acknowledge_startup)
             self._qt_app.exec_()
             normal_exit = True
         except KeyboardInterrupt:

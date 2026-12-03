@@ -29,6 +29,7 @@ from voxgo.audio.capture import (
     AUDIO_LATENCY_PRESETS,
     LATENCY_MODE_BALANCED,
     LATENCY_MODE_CUSTOM,
+    LATENCY_MODE_FAST,
     normalize_latency_mode,
 )
 from voxgo.i18n import UI_LANGUAGE_OPTIONS, UI_LANGUAGE_ZH, uses_english_source, normalize_ui_language, localize_text, set_qt_ui_language
@@ -62,6 +63,8 @@ from voxgo.ui.dialogs import FeedbackDialog, _build_help_text
 from voxgo.ui.widgets import AudioTestPanel, ColorButton, HotkeyCaptureEdit, TranslationTestRunner
 from voxgo.ui.cinema_settings import CinemaSettings
 from voxgo.config.hotkeys import HOTKEY_ACTIONS, hotkey_conflicts
+from voxgo.config.models import DEFAULT_CPU_THREADS, MAX_CPU_THREADS, normalize_cpu_threads
+from voxgo.runtime.cuda_runtime import uses_gpu_profile
 
 
 class SettingsDialog(QDialog):
@@ -159,7 +162,7 @@ class SettingsDialog(QDialog):
         self.ui_language_combo = QComboBox()
         self._fill_ui_languages()
         self.ui_language_combo.currentIndexChanged.connect(self._ui_language_changed)
-        appearance_form.addRow(_tr(self._ui_language, "界面语言", "Interface Language"), self.ui_language_combo)
+        appearance_form.addRow("Language", self.ui_language_combo)
         self.close_action_combo = QComboBox()
         for label, value in [
             (_tr(self._ui_language, "每次询问", "Ask every time"), "ask"),
@@ -358,22 +361,31 @@ class SettingsDialog(QDialog):
         self.latency_mode_combo = QComboBox()
         self.latency_mode_combo.setToolTip(_tr(
             self._ui_language,
-            "极速/游戏性能会优先保护游戏帧时间：CPU int8、2 线程、单 worker、翻译单并发；均衡适合默认使用；准确适合直播、会议、慢节奏和口音较重的语音",
-            "Fast/Game Performance is the default for real gameplay: CPU int8, 2 threads, one worker, one translation request, and a base performance model. Balanced keeps the small model for quieter non-competitive use; Accurate is for streams, meetings, slower speech, and heavier accents.",
+            "极速模式使用 CPU int8 和 base 级模型。准确模式适合会议、较慢的语速和口音较重的语音。",
+            "Fast uses CPU int8 and a base-level model. Accurate is suited to meetings, slower speech and heavier accents.",
         ))
         self._fill_latency_modes()
         self.latency_mode_combo.currentIndexChanged.connect(self._latency_mode_changed)
         audio_form.addRow(_tr(self._ui_language, "响应模式", "Response Mode"), self.latency_mode_combo)
 
         self.whisper_device_combo = QComboBox()
-        self.whisper_device_combo.setToolTip(_tr(
-            self._ui_language,
-            "自动检测会优先尝试 NVIDIA GPU，失败后降级 CPU；GPU 在游戏显卡接近满载时可能造成帧时间波动。极速/游戏性能模式会改用 CPU 低资源档。",
-            "CPU is the default for Game Performance. Choose NVIDIA GPU / CUDA manually for non-game or experimental high-performance hardware mode; GPU recognition can disturb frame time when the game is near full GPU load.",
-        ))
         self._fill_whisper_devices()
-        self.whisper_device_combo.currentIndexChanged.connect(self._preview)
+        self.whisper_device_combo.currentIndexChanged.connect(self._recognition_device_changed)
         audio_form.addRow(_tr(self._ui_language, "识别设备", "Recognition Device"), self.whisper_device_combo)
+
+        self.cpu_threads_spin = QSpinBox()
+        self.cpu_threads_spin.setRange(1, MAX_CPU_THREADS)
+        self.cpu_threads_spin.setKeyboardTracking(False)
+        self.cpu_threads_spin.setValue(normalize_cpu_threads(getattr(self.whisper_config, "cpu_threads", None)))
+        self.cpu_threads_spin.setToolTip(_tr(self._ui_language,
+            "默认 2 线程。游戏卡顿时可试 1 线程，字幕延迟较高时可试 3 或 4 线程。仅用于 CPU 识别。",
+            "Defaults to 2. Try 1 if your game stutters, or 3 or 4 if captions lag. Applies to CPU recognition."))
+        self.cpu_threads_spin.valueChanged.connect(self._preview)
+        audio_form.addRow(_tr(self._ui_language, "CPU 识别线程数", "CPU recognition threads"), self.cpu_threads_spin)
+        self.device_hint = QLabel()
+        self.device_hint.setWordWrap(True)
+        audio_form.addRow(self.device_hint)
+        self.refresh_recognition_controls()
 
         self.model_retry_button = QPushButton()
         self.model_reset_button = QPushButton()
@@ -527,7 +539,7 @@ class SettingsDialog(QDialog):
         self._refresh_help_text()
 
     def _init_about_controls(self, about_form):
-        self.update_enabled_check = QCheckBox(_tr(self._ui_language, "每天自动检查", "Check daily"))
+        self.update_enabled_check = QCheckBox(_tr(self._ui_language, "每天检查并后台下载修订补丁", "Check daily and download patches"))
         self.update_enabled_check.setChecked(bool(getattr(self.update_config, "enabled", True)))
         self.update_enabled_check.stateChanged.connect(self._preview)
         self.update_channel_combo = QComboBox()
@@ -795,6 +807,46 @@ class SettingsDialog(QDialog):
                 selected_row = row
         self.latency_mode_combo.setCurrentIndex(selected_row)
         self.latency_mode_combo.blockSignals(False)
+        if hasattr(self, "device_hint"):
+            self.refresh_recognition_controls()
+
+    def refresh_recognition_controls(self, device_changed=False):
+        device = self.whisper_device_combo.currentData()
+        gpu = uses_gpu_profile(device, getattr(self.whisper_config, "auto_cpu_fallback", False))
+        fast = self.latency_mode_combo.findData(LATENCY_MODE_FAST)
+        self.latency_mode_combo.model().item(fast).setEnabled(not gpu)
+        mode = self.latency_mode_combo.currentData()
+        if device_changed or (gpu and mode == LATENCY_MODE_FAST):
+            mode = LATENCY_MODE_BALANCED if gpu else LATENCY_MODE_FAST
+            self.latency_mode_combo.blockSignals(True)
+            self.latency_mode_combo.setCurrentIndex(self.latency_mode_combo.findData(mode))
+            self.latency_mode_combo.blockSignals(False)
+            self.audio_config.latency_mode = mode
+            self._refresh_latency_preset_controls()
+        self.cpu_threads_spin.setEnabled(not gpu)
+        if device_changed and not gpu:
+            self.cpu_threads_spin.blockSignals(True)
+            self.cpu_threads_spin.setValue(DEFAULT_CPU_THREADS)
+            self.cpu_threads_spin.blockSignals(False)
+        if gpu:
+            hint = _tr(self._ui_language,
+                "GPU 识别默认使用均衡模式。极速模式和线程数仅适用于 CPU；切换到 CPU 后可调整。",
+                "GPU recognition defaults to Balanced. Fast mode and thread count are available when you select CPU.")
+        elif device == "auto":
+            hint = _tr(self._ui_language, "自动检测使用 CPU，可调整极速模式和线程数。",
+                       "Auto detection uses CPU. Fast mode and CPU threads are available.")
+        else:
+            hint = ""
+        self.device_hint.setText(hint)
+        self.device_hint.setVisible(bool(hint))
+
+    def _recognition_device_changed(self):
+        self.refresh_recognition_controls(device_changed=True)
+        self._preview()
+        # CUDA can be rejected by the application, e.g. on an AMD adapter.
+        if self.whisper_device_combo.currentData() != self.whisper_config.device:
+            self._fill_whisper_devices()
+            self._fill_latency_modes()
 
     def _latency_mode_changed(self, *args):
         self.audio_config.latency_mode = normalize_latency_mode(self.latency_mode_combo.currentData())
@@ -1076,6 +1128,17 @@ class SettingsDialog(QDialog):
                 f"发现新版本：{update.display_title()}",
                 f"New version available: {update.display_title()}",
             )
+        if status == "patch_available":
+            return _tr(self._ui_language, "有新补丁，开启自动更新即可后台下载。",
+                       "A patch is available. Enable automatic updates to download it.")
+        if status == "patch_ready":
+            return _tr(self._ui_language, "补丁已就绪，下次打开时更新。", "Patch ready for next launch.")
+        if status == "patch_repair":
+            return _tr(self._ui_language, "已保留当前版本，可从下方官网链接下载完整包修复。",
+                       "Current version retained. Use the website link below for a full package.")
+        if status == "patch_error":
+            return _tr(self._ui_language, "补丁检查失败，可重试或从官网下载完整包。",
+                       "Patch check failed. Retry or download the full package from the website.")
         if status == "current":
             return _tr(self._ui_language, "当前已是最新版本", "You are on the latest version")
         if status == "ignored" and update:
@@ -1238,6 +1301,7 @@ class SettingsDialog(QDialog):
         self.translation_config.model = self.model_input.text().strip() or self.translation_config.model
         self.translation_config.endpoint = self.endpoint_input.text().strip() or self.translation_config.endpoint
         self.whisper_config.device = _normalize_whisper_device(self.whisper_device_combo.currentData())
+        self.whisper_config.cpu_threads = self.cpu_threads_spin.value()
         self.whisper_config.pure_english_environment = bool(self.pure_english_environment_check.isChecked())
         self.whisper_config.enable_english_model = self.whisper_config.pure_english_environment
         selected_download_source = self.model_download_source_combo.currentData()

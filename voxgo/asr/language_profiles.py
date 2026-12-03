@@ -56,9 +56,6 @@ def effective_speech_config(config, *, experimental=False):
     if source == "ko" and selected == "base" and whisper.model_size == "small":
         whisper.active_model_size = "small"
     whisper.beam_size = 3 if source == "ja" else 1
-    if whisper.device == "cpu":
-        whisper.cpu_threads = max(2, int(whisper.cpu_threads or 1))
-        whisper.auto_cpu_threads = False
     return replace(config, audio=audio, whisper=whisper)
 
 

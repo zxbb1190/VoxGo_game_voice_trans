@@ -197,8 +197,7 @@ Edit `config.json` or use the overlay settings:
 | `whisper.fast_english_model_size` | English-only model used by Fast + Pure English, default `base.en`; downloaded on first use |
 | `whisper.device` | Recognition device, default `cpu` for Game Performance. Users can manually choose `cuda` for NVIDIA GPU / CUDA mode, or `auto` for GPU-first fallback behavior |
 | `whisper.compute_type` | Compute precision, default `int8` on CPU. In CUDA mode, `auto` tries float16, int8_float16, then float32 before falling back to CPU; use int8_float16 as an experiment rather than the default |
-| `whisper.auto_cpu_threads` | Whether to choose recognition thread count from CPU cores automatically, disabled by default for Game Performance; when disabled, VoxGo uses `whisper.cpu_threads` |
-| `whisper.cpu_threads` | CPU load/recognition threads, default 2; keeping this small is more stable after a first-run model download |
+| `whisper.cpu_threads` | CPU recognition threads, from 1 to 4. Defaults to 2. |
 | `whisper.num_workers` | Whisper worker count, default 1; increasing it uses more memory |
 | `whisper.model_download_source` | First-run Whisper model download source for lite packages: `modelscope` for ModelScope China source (default and recommended for mainland China), `huggingface` for the official Hugging Face Hub, or `custom_hf_endpoint` for a custom Hugging Face Endpoint |
 | `whisper.model_download_endpoint` | Hugging Face-compatible endpoint used only when `model_download_source` is `custom_hf_endpoint`; ModelScope is not a Hugging Face endpoint and should not be entered here |
@@ -285,7 +284,8 @@ If subtitles are missing, open **Settings → Help & Feedback → Automatic diag
 
 ### Translation Latency Is High
 - Enable debug mode in the gear settings, reproduce once, then use "Submit Feedback" to copy the latest latency data.
-- The default real-user profile is Fast / Game Performance: CPU int8, 2 threads, one worker, one translation request, and a base-level performance model to protect frame time in PUBG, APEX, Valorant, and similar competitive games. GPU mode remains a manual high-performance hardware option, not the default game profile.
+- Fast / Game Performance uses CPU int8, a base-level model, one worker and one translation request at a time. Switching back to CPU selects Fast and 2 threads. Choose 1–4 threads in Settings → Speech. The classic overlay and cinema subtitles share this setting.
+- Choosing an NVIDIA GPU or automatically detecting CUDA selects Balanced. Fast and CPU thread controls are disabled with an explanation. When auto detection uses CPU, you can adjust the thread count.
 - If voice is almost entirely English, enable Pure English to use `base.en`, which is usually faster than multilingual `base`; the model downloads on first use.
 - Check network connectivity and provider speed.
 - Lower `whisper.model_size` to speed up recognition.

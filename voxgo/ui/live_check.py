@@ -2,7 +2,9 @@
 from collections import OrderedDict
 from datetime import datetime, timezone
 import ntpath
+from pathlib import Path
 import time
+import wave
 import webbrowser
 
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
@@ -68,6 +70,16 @@ class LiveCheckDialog(QDialog):
         self.level.setRange(0, 100)
         self.level.setFormat(controller.tr_text("收音音量 %p%", "Input level %p%"))
         layout.addWidget(self.level)
+        self.sample_button = QPushButton(controller.tr_text("播放示例语音", "Play sample speech"))
+        self.sample_note = QLabel(controller.tr_text("示例从默认扬声器播放。验证游戏收音时，请让游戏本身发声。",
+            "The sample plays through your default speakers. To check game audio, play speech in the game."))
+        self.sample_note.setWordWrap(True)
+        self.sample_timer = QTimer(self)
+        self.sample_timer.setSingleShot(True)
+        self.sample_timer.timeout.connect(controller.poll)
+        self.sample_button.clicked.connect(self.play_sample)
+        layout.addWidget(self.sample_button)
+        layout.addWidget(self.sample_note)
         self.rows = [QLabel() for _ in range(5)]
         for row in self.rows:
             layout.addWidget(row)
@@ -120,7 +132,10 @@ class LiveCheckDialog(QDialog):
         self.language = controller.app._ui_language()
         self.setWindowTitle(controller.tr_text("自动检测", "Automatic diagnostics"))
         self.level.setFormat(controller.tr_text("收音音量 %p%", "Input level %p%"))
+        self.sample_note.setText(controller.tr_text("示例从默认扬声器播放。验证游戏收音时，请让游戏本身发声。",
+            "The sample plays through your default speakers. To check game audio, play speech in the game."))
         for button, zh, en in (
+            (self.sample_button, "播放示例语音", "Play sample speech"),
             (self.retry, "重新检测", "Run diagnostics again"),
             (self.settings, "打开设置", "Open settings"),
             (self.resume, "继续翻译", "Resume translation"),
@@ -142,7 +157,27 @@ class LiveCheckDialog(QDialog):
         self.help_dialog.show()
         self.help_dialog.raise_()
 
+    def play_sample(self):
+        import winsound
+        language = self.controller.app.config.translation.source_lang or "en"
+        if language not in {"en", "zh", "ja", "ko", "ru"}:
+            return
+        path = Path(__file__).resolve().parents[2] / "assets" / "speech-samples" / (language + ".wav")
+        try:
+            with wave.open(str(path), "rb") as wav:
+                duration = wav.getnframes() / wav.getframerate()
+            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            self.sample_timer.start(round(duration * 1000) + 100)
+            self.sample_button.setEnabled(False)
+        except (OSError, RuntimeError, wave.Error):
+            self.sample_note.setText(self.controller.tr_text("示例播放失败，请检查默认播放设备。",
+                                                            "Sample playback failed. Check the default playback device."))
+
     def done(self, result):
+        if self.sample_timer.isActive():
+            import winsound
+            self.sample_timer.stop()
+            winsound.PlaySound(None, 0)
         if self.help_dialog:
             self.help_dialog.close()
         super().done(result)
@@ -312,6 +347,9 @@ class FirstSuccessController(QObject):
         check = self.check
         model_state = self._model_state()
         check.models = model_state == "ready"
+        self.dialog.sample_button.setEnabled(bool(check.models and not self.app._paused
+            and config.source_mode != "process" and capture and (capture.selected_device or {}).get("is_loopback")
+            and not self.dialog.sample_timer.isActive()))
         level = getattr(capture, "last_level_dbfs", -120.0)
         fresh = capture and time.monotonic() - getattr(capture, "last_level_at", 0) < 1
         if fresh and level > -70 and not self.app._paused:

@@ -4,10 +4,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from voxgo.analytics.lifecycle import LifecycleTracker
+from voxgo.analytics.retention import cleanup_remote
 
 
 class LifecycleTrackerTests(unittest.TestCase):
@@ -55,17 +57,41 @@ class LifecycleTrackerTests(unittest.TestCase):
         self.assertEqual(len(unclean), 1)
         self.assertTrue(second.mark_clean_exit())
 
+    def test_active_epoch_retention_keeps_empty_shard_root_for_normal_exit(self):
+        epoch = str(uuid.uuid4())
+        scope = self.root / epoch
+        tracker = LifecycleTracker(scope, 'lite', '0.6.1')
+        self.assertTrue(tracker.start())
+        cleanup_remote(self.root, epoch)
+        self.assertTrue(tracker.mark_clean_exit())
+        restarted = LifecycleTracker(scope, 'lite', '0.6.1')
+        self.assertTrue(restarted.start())
+        metrics = [json.loads(path.read_text())['metrics'] for path in scope.glob('shards/*/*.json')]
+        self.assertEqual(metrics, [{'clean_exits': 1}])
+        self.assertTrue(restarted.mark_clean_exit())
+
     def test_immediate_restart_recovers_process_killed_without_cleanup(self):
-        script = (
-            "import os,sys; "
-            "from voxgo.analytics.lifecycle import LifecycleTracker; "
-            "tracker=LifecycleTracker(sys.argv[1],'lite','0.4.3'); "
-            "assert tracker.start(); os._exit(7)"
-        )
-        result = subprocess.run([sys.executable, "-c", script, str(self.root)],
-                                cwd=Path(__file__).parent.parent, check=False)
-        self.assertEqual(result.returncode, 7)
-        restarted = self.tracker()
+        script = """
+import sys
+from voxgo.analytics.lifecycle import LifecycleTracker
+tracker = LifecycleTracker(sys.argv[1], 'lite', '0.6.1')
+assert tracker.start()
+print('ready', flush=True)
+sys.stdin.readline()
+"""
+        with subprocess.Popen([sys.executable, "-c", script, str(self.root)],
+                              cwd=Path(__file__).parent.parent,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+            try:
+                self.assertEqual(child.stdout.readline().strip(), 'ready')
+                peer = LifecycleTracker(self.root, 'lite', '0.6.1')
+                self.assertTrue(peer.start())
+                self.assertFalse(any('unclean_starts' in s['metrics'] for s in self.shards()))
+                self.assertTrue(peer.mark_clean_exit())
+            finally:
+                child.kill()
+                child.wait(timeout=5)
+        restarted = LifecycleTracker(self.root, 'lite', '0.6.1')
         self.assertTrue(restarted.start())
         unclean = [s for s in self.shards() if s["metrics"] == {"unclean_starts": 1}]
         self.assertEqual(len(unclean), 1)

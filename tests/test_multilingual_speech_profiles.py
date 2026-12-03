@@ -168,6 +168,7 @@ class SpeechLanguageProfilesTest(unittest.TestCase):
         from voxgo.runtime.settings_controller import OverlaySettingsController
         app=VoxGoApp.__new__(VoxGoApp)
         app.config=configured('en','zh')
+        app.config.whisper.cpu_threads=1
         app._running=True;app._overlay=None;app._language_flow_revision=1
         app._speech_recognizer=SpeechRecognizer(copy.deepcopy(app.config.whisper))
         app._audio=Mock();app._audio.clear_pending_audio.return_value=0
@@ -194,7 +195,7 @@ class SpeechLanguageProfilesTest(unittest.TestCase):
         self.assertEqual(len(captures),1)
         change('ru','en')
         self.assertEqual(app._speech_recognizer._pending_config.active_model_size,'base')
-        self.assertEqual(app._speech_recognizer._pending_config.cpu_threads,2)
+        self.assertEqual(app._speech_recognizer._pending_config.cpu_threads,1)
         self.assertEqual(app._speech_recognizer._pending_config.multilingual_asr_strategy,'language_aware')
         self.assertEqual(len(captures),2)
         change('en','zh')

@@ -1,6 +1,8 @@
 from loguru import logger
 
-from voxgo.audio.capture import AudioConfig, normalize_latency_mode, audio_source_signature
+from voxgo.audio.capture import AudioConfig, LATENCY_MODE_BALANCED, LATENCY_MODE_FAST, normalize_latency_mode, audio_source_signature
+from voxgo.config.models import DEFAULT_CPU_THREADS
+from voxgo.runtime.cuda_runtime import uses_gpu_profile
 from voxgo.i18n import UI_LANGUAGE_ZH, language_label, normalize_ui_language, ui_text, localize_text
 from voxgo.asr.whisper_engine import (
     WhisperConfig,
@@ -82,6 +84,18 @@ class OverlaySettingsController:
         app.config.update = update_config or app.config.update or UpdateSettings()
         self._apply_whisper_settings(whisper_config)
         self._apply_audio_settings(audio_config)
+        current_whisper_device = app.config.whisper.device
+        if current_whisper_device != previous_whisper_device:
+            if current_whisper_device == "cuda" and not app._prepare_cuda_runtime_for_gpu_selection(current_ui_language):
+                current_whisper_device = normalize_whisper_device(previous_whisper_device)
+                whisper_config.device = app.config.whisper.device = current_whisper_device
+                audio_config.latency_mode = app.config.audio.latency_mode = previous_device[3]
+            elif uses_gpu_profile(current_whisper_device, app.config.whisper.auto_cpu_fallback):
+                app.config.audio.latency_mode = LATENCY_MODE_BALANCED
+                app.config.whisper.compute_type = "auto"
+            else:
+                app.config.audio.latency_mode = LATENCY_MODE_FAST
+                app.config.whisper.cpu_threads = DEFAULT_CPU_THREADS
         app._migrate_runtime_defaults(app.config, preserve_existing_audio_tuning=False)
         current_language_flow = app._sync_language_flow()
         app._sync_whisper_vad_limit()
@@ -137,12 +151,6 @@ class OverlaySettingsController:
             app.config.translation.endpoint,
             app.config.translation.local_model,
         )
-        current_whisper_device = normalize_whisper_device(app.config.whisper.device)
-        if current_whisper_device != previous_whisper_device and current_whisper_device == "cuda":
-            if not app._prepare_cuda_runtime_for_gpu_selection(current_ui_language):
-                current_whisper_device = normalize_whisper_device(previous_whisper_device or "auto")
-                app.config.whisper.device = current_whisper_device
-                app._save_user_settings()
         current_model_download_source = (
             normalize_model_download_source(
                 getattr(app.config.whisper, "model_download_source", "modelscope"),
@@ -179,11 +187,7 @@ class OverlaySettingsController:
         if current_whisper_device != previous_whisper_device:
             app._notify_user(
                 ui_text(current_ui_language, "识别设备已更新", "Recognition Device Updated"),
-                ui_text(
-                    current_ui_language,
-                    f"当前选择: {localize_text(current_ui_language, WHISPER_DEVICE_NAMES[current_whisper_device])}\n重启程序后生效",
-                    f"Current selection: {localize_text(current_ui_language, WHISPER_DEVICE_NAMES[current_whisper_device])}\nRestart VoxGo to apply it.",
-                ),
+                localize_text(current_ui_language, WHISPER_DEVICE_NAMES[current_whisper_device]),
                 ui_text(current_ui_language, "状态", "Status"),
             )
         if current_model_download_source != previous_model_download_source:
@@ -237,6 +241,7 @@ class OverlaySettingsController:
             getattr(whisper_config, "device", app.config.whisper.device)
         )
         for key in (
+            "cpu_threads",
             "model_size",
             "fast_model_size",
             "pure_english_environment",

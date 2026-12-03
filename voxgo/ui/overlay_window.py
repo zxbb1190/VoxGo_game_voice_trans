@@ -80,6 +80,7 @@ class TranslationItem:
     ):
         self.item_id = item_id
         self.copyable = copyable
+        self.presentation_counted = False
         self.original = original
         self.translated = translated
         self.fade_duration = max(1, fade_duration)
@@ -95,6 +96,17 @@ class TranslationItem:
             return 1.0
         elapsed = time.time() - self.fade_start
         return max(0.0, 1.0 - elapsed / self.fade_duration)
+
+class ClassicSubtitleLabel(QLabel):
+    subtitle_painted = pyqtSignal(object)
+    item = None
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        item = self.item
+        if item and not item.presentation_counted and item.copyable and item.opacity > 0 and self.isVisible():
+            self.subtitle_painted.emit(item)
+
 
 class OverlaySignals(QObject):
     """信号类，用于线程安全更新"""
@@ -119,6 +131,8 @@ class GameOverlay(OverlayPresentation, QWidget):
     model_recovery_requested = pyqtSignal(bool)
     live_check_requested = pyqtSignal()
     subtitle_presented = pyqtSignal(str)
+    subtitle_mode_used = pyqtSignal(str)
+    subtitle_first_paint = pyqtSignal(str)
     presentation_changed = pyqtSignal()
 
     def __init__(
@@ -153,6 +167,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         normalize_overlay_display(self.config)
         self._active_display_mode = 'classic'
         self._subtitle_sequence = 0
+        self._cinema_translation = None
         self._cinema_hovered = False
         self._cinema_fit_pending = False
         self._source_attention = False
@@ -404,7 +419,8 @@ class GameOverlay(OverlayPresentation, QWidget):
             row_layout = QHBoxLayout(row)
             row_layout.setContentsMargins(0, 0, 0, 0)
             row_layout.setSpacing(2)
-            label = QLabel()
+            label = ClassicSubtitleLabel()
+            label.subtitle_painted.connect(lambda item: self._record_subtitle_presentation(item, 'classic'))
             label.setWordWrap(True)
             label.setTextFormat(Qt.RichText)
             label.setTextInteractionFlags(Qt.NoTextInteraction)
@@ -438,6 +454,8 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._cinema_notice.hide()
         self._cinema_view = CinemaSubtitles(self.config, self)
         self._cinema_view.frame_presented.connect(self.subtitle_presented)
+        self._cinema_view.subtitle_painted.connect(
+            lambda: self._record_subtitle_presentation(self._cinema_translation, 'cinema'))
         self._layout.addWidget(self._cinema_view)
         self._cinema_view.hide()
 
@@ -1014,7 +1032,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         if self._first_run_wizard and self._first_run_wizard.isVisible():
             self._first_run_wizard.raise_()
             self._first_run_wizard.activateWindow()
-            return
+            return True
         self._first_run_wizard = FirstRunWizard(
             self.audio_config,
             self.translation_config,
@@ -1034,6 +1052,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._first_run_wizard.show()
         self._first_run_wizard.raise_()
         self._first_run_wizard.activateWindow()
+        return self._first_run_wizard.isVisible()
 
     def _handle_first_run_completed(self, on_completed: Optional[Callable[[], None]] = None):
         self.refresh_language()
@@ -1437,6 +1456,8 @@ class GameOverlay(OverlayPresentation, QWidget):
                 if item.copyable:
                     accepted = self._cinema_view.timeline.offer(item.sequence, item.item_id, item.original, item.translated)
                     if accepted:
+                        # A painted cue can outlive the bounded classic history.
+                        self._cinema_translation = item
                         self._cinema_problem = ''
                 elif item.sequence >= self._cinema_view.timeline.latest_sequence:
                     self._cinema_problem = localize_text(self._ui_language(), translated)[:500]
@@ -1449,8 +1470,16 @@ class GameOverlay(OverlayPresentation, QWidget):
                     self._on_overlay_updated(item_id)
                 return
 
+    def _record_subtitle_presentation(self, item, mode):
+        if item and item.item_id and item.copyable and not item.presentation_counted and not self.isMinimized():
+            item.presentation_counted = True
+            self.subtitle_first_paint.emit(item.item_id)
+            self.subtitle_mode_used.emit(mode)
+
     def _remove_translation(self, item_id: str):
         self._cinema_view.timeline.remove(item_id)
+        if self._cinema_translation and self._cinema_translation.item_id == item_id:
+            self._cinema_translation = None
         for item in list(self._translations):
             if item.item_id == item_id:
                 self._translations.remove(item)
@@ -1505,12 +1534,14 @@ class GameOverlay(OverlayPresentation, QWidget):
             button = self._copy_buttons[i]
             if i < len(visible_items):
                 item, html, height = visible_items[i]
+                label.item = item
                 label.setText(html)
                 label.setFixedHeight(max(1, height))
                 row.show()
                 button.setVisible(bool(item.copyable) and row.underMouse() and self._can_interact())
                 label.updateGeometry()
             else:
+                label.item = None
                 label.clear()
                 label.setFixedHeight(0)
                 button.hide()
@@ -1594,6 +1625,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         """清除翻译历史"""
         self._translations.clear()
         self._cinema_view.timeline.clear()
+        self._cinema_translation = None
         self._cinema_problem = ''
         self._refresh_labels()
         self._refresh_display_controls()

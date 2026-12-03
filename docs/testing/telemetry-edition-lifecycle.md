@@ -31,6 +31,11 @@ finalization runs on a daemon worker with a maximum 200 ms wait per collector;
 a stuck disk cannot hold application exit indefinitely. If that local write
 cannot complete, the later marker means an unconfirmed exit, not proof of a crash.
 
+The writer uses separate locks for usage snapshots and lifecycle outcomes.
+Retiring a live Full collector when consent is unavailable discards its own
+marker without classifying an application exit. Retention preserves the
+current authorized epoch's shard root even before the first usage file arrives.
+
 Local-only lifecycle data is under `analytics/shards` and shares the existing
 90-file / 2 MiB snapshot budget with local usage data; consented data is under
 the existing epoch's `analytics-remote`. Markers are recovered within a 7-day

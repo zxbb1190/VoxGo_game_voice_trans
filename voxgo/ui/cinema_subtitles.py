@@ -52,6 +52,7 @@ class CinemaTimeline:
 
 class CinemaSubtitles(QWidget):
     frame_presented = pyqtSignal(str)
+    subtitle_painted = pyqtSignal()
 
     def __init__(self, config, parent=None, clock=time.monotonic):
         super().__init__(parent)
@@ -191,8 +192,10 @@ class CinemaSubtitles(QWidget):
             painter.drawText(QRectF(0, self.height() - 21, self.width(), 18), Qt.AlignCenter,
                              f'{page + 1} / {len(self._pages)}')
         painter.end()
-        if cue.item_id and self._last_presented != cue.item_id:
+        if (cue.item_id and self._last_presented != cue.item_id and self._pages
+                and self._pages[page] and self.isVisible() and not self.window().isMinimized()):
             self._last_presented = cue.item_id
+            self.subtitle_painted.emit()
             QTimer.singleShot(0, lambda item_id=cue.item_id: self._report_presented(item_id))
 
     def _report_presented(self, item_id):

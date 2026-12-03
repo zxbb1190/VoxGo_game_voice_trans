@@ -258,6 +258,8 @@ class SpeechSegment:
     activity_source: str = ""
     # Fixed at capture emission, before callbacks or analytics queues can lag.
     latency_mode: str = ""
+    # Monotonic arrival time of the last capture window classified as speech.
+    voice_end_monotonic: float = 0.0
 
 
 def _device_name(info) -> str:
@@ -891,8 +893,9 @@ class SystemAudioCapture:
         return (None, pyaudio.paContinue)
 
     def _enqueue_audio_block(self, data: bytes):
+        block = (data, time.monotonic())
         try:
-            self._audio_queue.put_nowait(data)
+            self._audio_queue.put_nowait(block)
             return
         except queue.Full:
             pass
@@ -905,7 +908,7 @@ class SystemAudioCapture:
             pass
 
         try:
-            self._audio_queue.put_nowait(data)
+            self._audio_queue.put_nowait(block)
         except queue.Full:
             dropped += 1
 
@@ -1014,9 +1017,12 @@ class SystemAudioCapture:
     def process_audio(self) -> Optional[SpeechSegment]:
         """处理音频队列，检测语音片段"""
         frames = []
+        captured_at = 0.0
         while not self._audio_queue.empty():
             try:
-                data = self._audio_queue.get_nowait()
+                block = self._audio_queue.get_nowait()
+                # Untimed PCM is also accepted by replay tools.
+                data, captured_at = block if isinstance(block, tuple) else (block, 0.0)
                 frames.append(data)
             except queue.Empty:
                 break
@@ -1097,6 +1103,7 @@ class SystemAudioCapture:
         )
 
         if is_activity:
+            self._voice_end_monotonic = captured_at
             if not self._speech_buffer and self._pre_roll_buffer:
                 for pre_roll_data, pre_roll_samples in self._pre_roll_buffer:
                     self._speech_buffer.append(pre_roll_data)
@@ -1269,6 +1276,7 @@ class SystemAudioCapture:
         return False, ""
 
     def _reset_speech_buffer(self):
+        self._voice_end_monotonic = 0.0
         self._speech_buffer.clear()
         self._speech_buffer_samples = 0
         self._speech_voice_samples = 0
@@ -1307,6 +1315,7 @@ class SystemAudioCapture:
             energy_voice_blocks=energy_voice_blocks,
             vad_confidence=vad_confidence,
             activity_source=activity_source,
+            voice_end_monotonic=getattr(self, "_voice_end_monotonic", 0.0),
             latency_mode=normalize_latency_mode(getattr(self.config, 'diagnostics_latency_mode', '') or getattr(self.config, 'latency_mode', '')),
         )
         logger.info(

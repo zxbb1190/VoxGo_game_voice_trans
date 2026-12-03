@@ -5,6 +5,7 @@ import traceback
 from pathlib import Path
 
 from loguru import logger
+from voxgo.runtime.paths import packaged_root
 
 
 class DiagnosticsReporter:
@@ -31,7 +32,7 @@ class DiagnosticsReporter:
 
     def runtime_dir(self) -> Path:
         if getattr(sys, "frozen", False):
-            return Path(sys.executable).parent
+            return packaged_root()
         return self.project_root
 
     def write_crash_report(self, title: str, exc: Exception, detail: str = ""):

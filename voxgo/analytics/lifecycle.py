@@ -144,14 +144,21 @@ class LifecycleTracker:
             return False
 
     def abandon(self):
-        """Release resources without recording a clean exit.
-
-        This is intended for consent-scope removal.  The owner removes the old
-        scope; this method itself deliberately performs no writes or deletion.
-        """
+        """Release ownership without confirming or retiring the run marker."""
         self._release()
 
     close_without_clean_exit = abandon
+
+    def discard(self):
+        """Retire this live collector's marker when its authorization ends."""
+        if self._handle is None:
+            return
+        retired = self._remove(self._marker)
+        if retired:
+            self._remove(self._intent_path(self.run_id))
+        self._release()
+        if retired:
+            self._remove(self._lock_path)
 
     def _instant(self):
         value = self.now()

@@ -49,7 +49,7 @@ class ReleaseSpeechPolicyTests(unittest.TestCase):
                             self.assertEqual(effective.audio.diagnostics_latency_mode,'custom')
                             self.assertEqual(effective.audio.speech_strategy,'ru_speech_v1')
                             self.assertEqual(effective.whisper.beam_size,1)
-                            self.assertEqual(effective.whisper.cpu_threads,max(2,config.whisper.cpu_threads))
+                            self.assertEqual(effective.whisper.cpu_threads,config.whisper.cpu_threads)
                             self.assertEqual(effective.whisper.active_model_size,config.whisper.active_model_size)
                         else:
                             self.assertIs(effective,config)

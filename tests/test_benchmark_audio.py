@@ -91,7 +91,7 @@ class BenchmarkAudioTest(unittest.TestCase):
         self.assertEqual(app.config.whisper.compute_type, "int8")
         self.assertFalse(app.config.whisper.auto_cpu_threads)
         self.assertEqual(app.config.whisper.asr_impact_mode, "low")
-        self.assertEqual(app.config.whisper.cpu_threads, 1)
+        self.assertEqual(app.config.whisper.cpu_threads, 2)
         self.assertEqual(app.config.whisper.num_workers, 1)
         self.assertEqual(app.config.translation.max_concurrent_requests, 1)
 
@@ -100,6 +100,7 @@ class BenchmarkAudioTest(unittest.TestCase):
         app.config = default_app_config()
         app.config.audio.latency_mode = "balanced"
         app._benchmark_asr_impact_mode = "ultra-low"
+        app.config.whisper.cpu_threads = 1
 
         VoxGoApp._apply_benchmark_game_mode(app)
 

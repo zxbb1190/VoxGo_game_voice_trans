@@ -20,8 +20,8 @@ class CaptureVoiceCandidateTest(unittest.TestCase):
         capture._enqueue_audio_block(b"two")
         capture._enqueue_audio_block(b"three")
 
-        self.assertEqual(capture._audio_queue.get_nowait(), b"two")
-        self.assertEqual(capture._audio_queue.get_nowait(), b"three")
+        self.assertEqual(capture._audio_queue.get_nowait()[0], b"two")
+        self.assertEqual(capture._audio_queue.get_nowait()[0], b"three")
         self.assertEqual(capture._dropped_audio_queue_blocks, 1)
 
     def test_short_vad_segment_is_emitted_not_reset_before_pipeline(self):
@@ -35,14 +35,15 @@ class CaptureVoiceCandidateTest(unittest.TestCase):
         )
         capture = SystemAudioCapture(config)
         self.addCleanup(capture.stop)
-        capture._audio_queue.put(b"\x01\x00" * 1600)
+        capture._audio_queue.put((b"\x01\x00" * 1600, 12.0))
 
         with patch.object(capture, "_is_vad_speech", side_effect=[(True, 1.0), (False, 0.0)]):
             self.assertIsNone(capture.process_audio())
-            capture._audio_queue.put(b"\x00\x00" * 1600)
+            capture._audio_queue.put((b"\x00\x00" * 1600, 12.1))
             segment = capture.process_audio()
 
         self.assertIsNotNone(segment)
+        self.assertEqual(segment.voice_end_monotonic, 12.0)
         self.assertIn("candidate_short_segment", segment.reason)
         self.assertEqual(segment.vad_voice_blocks, 1)
         self.assertEqual(segment.activity_source, "vad")

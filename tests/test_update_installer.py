@@ -202,7 +202,7 @@ class InstallerTests(unittest.TestCase):
                                   '-OutputAssembly $Output -OutputType ConsoleApplication')
         subprocess.run([powershell, '-NoProfile', '-File', str(compile_script),
                         str(source), str(old)], check=True, capture_output=True)
-        for valid in (True, False, 'cache-link', 'escaped-link'):
+        for valid in (True, False, 'nested-app', 'cache-link', 'escaped-link'):
             with self.subTest(valid=valid):
                 case = self.root / str(valid)
                 app, payload, stage = case / 'app', case / 'payload', case / 'stage'
@@ -220,7 +220,7 @@ class InstallerTests(unittest.TestCase):
                     target = app / relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text('user data')
-                expected_success = valid in (True, 'cache-link')
+                expected_success = valid in (True, 'nested-app', 'cache-link')
                 if valid in ('cache-link', 'escaped-link'):
                     link = app / '.models/snapshot.bin'
                     external = case / 'external.bin'
@@ -230,7 +230,11 @@ class InstallerTests(unittest.TestCase):
                     except OSError as exc:
                         self.skipTest('Windows account cannot create model cache symlinks: ' + str(exc))
                 plan = stage / 'plan.json'
-                running = subprocess.Popen([str(app / 'VoxGo.exe')],
+                current_exe = app / 'VoxGo.exe'
+                if valid == 'nested-app':
+                    current_exe = app / '_internal/VoxGoApp.exe'
+                    current_exe.write_bytes(old.read_bytes())
+                running = subprocess.Popen([str(current_exe)],
                                            creationflags=subprocess.CREATE_NO_WINDOW)
                 plan.write_text(json.dumps({'pid': running.pid, 'app': str(app),
                                             'payload': str(payload),

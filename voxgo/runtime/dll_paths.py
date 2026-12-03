@@ -2,13 +2,15 @@ import os
 import sys
 from pathlib import Path
 
+from voxgo.runtime.paths import packaged_root
+
 
 _DLL_HANDLES = []
 
 
 def _runtime_roots() -> list:
     if getattr(sys, "frozen", False):
-        roots = [Path(sys.executable).resolve().parent]
+        roots = [packaged_root()]
         bundle_root = getattr(sys, "_MEIPASS", "")
         if bundle_root:
             roots.append(Path(bundle_root).resolve())

@@ -208,10 +208,11 @@ def _normalize_phrase_key(text: str, source_lang: str = "") -> str:
     value = clean_translation_output(text)
     if not value:
         return ""
+    # Keep question boundaries so "Go? Go!" cannot match the command "Go go".
+    value = re.sub(r"[?？]+", "?", value)
     if normalize_language_code(source_lang) == "en":
-        value = value.casefold()
-        value = PHRASE_NORMALIZE_RE.sub(" ", value)
-        return " ".join(value.split())
+        parts = value.casefold().split("?")
+        return "?".join(PHRASE_NORMALIZE_RE.sub(" ", part).strip() for part in parts)
     return "".join(value.split())
 
 

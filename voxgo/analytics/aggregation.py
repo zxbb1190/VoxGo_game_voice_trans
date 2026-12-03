@@ -10,8 +10,11 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 import uuid
 
-from .daily_metrics import METRICS, LIMIT
+from .daily_metrics import METRICS, LIMIT, valid_asr_devices
 from .language_usage import usage_map, usage_rows, validate_totals, MAX_COUNT
+from . import subtitle_usage
+
+PENDING_SLOTS = ('device_pending', 'first_run_pending', 'subtitle_pending', 'language_pending', 'pending')
 
 
 def utc_today():
@@ -64,7 +67,8 @@ class AggregateStore:
     State and exact pending payload are one atomic transaction. Watermarks remain
     after shard removal so stale shard resurrection cannot count data twice.
     """
-    def __init__(self, root, app_version, today=utc_today, package_type=None, language_usage=False):
+    def __init__(self, root, app_version, today=utc_today, package_type=None, language_usage=False,
+                 subtitle_modes=None):
         self.root = Path(root)
         self.app_version = app_version
         self.today = today
@@ -72,6 +76,9 @@ class AggregateStore:
             raise ValueError('invalid language payload mode')
         # None is inspection/pruning before capability negotiation, never a POST.
         self.language_usage = language_usage
+        self.subtitle_modes = subtitle_modes
+        self.first_run_funnel = None
+        self.asr_devices = None
         from voxgo.package_info import package_type as current_package_type
         self.package_type = current_package_type() if package_type is None else package_type
 
@@ -119,6 +126,46 @@ class AggregateStore:
                 raise ValueError('invalid language revision')
             for metrics in entry['seen'].values():
                 self._metrics(metrics)
+            if 'subtitle_totals' in entry:
+                if not subtitle_usage.valid_counts(entry['subtitle_totals']):
+                    raise ValueError('invalid subtitle totals')
+                seen = entry['subtitle_seen']
+                if not isinstance(seen, dict) or not seen.keys() <= entry['seen'].keys():
+                    raise ValueError('invalid subtitle shard watermarks')
+                if not all(subtitle_usage.valid_counts(counts) for counts in seen.values()):
+                    raise ValueError('invalid subtitle shard counts')
+            if 'asr_devices' in entry and not valid_asr_devices(entry['asr_devices']):
+                raise ValueError('invalid aggregate ASR devices')
+            device_pending = entry.get('device_pending')
+            if device_pending is not None:
+                if (not valid_asr_devices(device_pending.get('asr_devices'))
+                        or device_pending.get('install_id') != state['install_id']
+                        or device_pending.get('date') != day or device_pending.get('schema_version') not in (2, 3)
+                        or not 0 < device_pending['revision'] <= entry['revision']
+                        or self._snapshot_id(device_pending) != device_pending.get('snapshot_id')
+                        or (device_pending['revision'] == entry['revision']
+                            and device_pending['asr_devices'] != entry['asr_devices'])):
+                    raise ValueError('invalid pending ASR device snapshot')
+            extended = entry.get('first_run_pending') or entry.get('subtitle_pending')
+            if extended is not None:
+                metrics = extended['metrics']
+                presented = {key: metrics.get(key) for key in subtitle_usage.FIELDS}
+                if 'first_run_setup_saved' in metrics and (type(metrics['first_run_setup_saved']) is not int
+                                                           or metrics['first_run_setup_saved'] != 1
+                                                           or entry.get('first_run_setup_saved') is not True):
+                    raise ValueError('invalid first-run setup marker')
+                coarse = self._metrics({k: v for k, v in metrics.items() if k not in presented and k != 'first_run_setup_saved'})
+                if (extended.get('schema_version') not in (2, 3)
+                        or extended.get('install_id') != state['install_id'] or extended.get('date') != day
+                        or not 0 < extended['revision'] <= entry['revision']
+                        or not subtitle_usage.valid_counts(presented)
+                        or self._snapshot_id(extended) != extended.get('snapshot_id')):
+                    raise ValueError('invalid subtitle pending snapshot')
+                if extended['schema_version'] == 3:
+                    validate_totals(extended['language_usage'], coarse)
+                if (extended['revision'] == entry['revision']
+                        and (presented != entry['subtitle_totals'] or coarse != self._metrics(entry['totals']))):
+                    raise ValueError('subtitle pending differs from totals')
             validate_totals(entry.get('language_totals', []), self._metrics(entry['totals']))
             language_seen = entry.get('language_seen', {})
             if not isinstance(language_seen, dict) or len(language_seen) > 512:
@@ -176,6 +223,28 @@ class AggregateStore:
 
     def _save(self, state):
         self._atomic(self.root / 'aggregate.json', state)
+
+    @staticmethod
+    def _snapshot_id(payload):
+        unsigned = {key: value for key, value in payload.items() if key != 'snapshot_id'}
+        canonical = json.dumps(unsigned, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+        return hashlib.sha256(canonical.encode('ascii')).hexdigest()
+
+    def _include_subtitles(self, entry):
+        if 'subtitle_totals' not in entry:
+            return False
+        if self.subtitle_modes is None:
+            return entry.get('subtitle_payload_enabled', True)
+        return self.subtitle_modes
+
+    def _include_first_run(self, entry):
+        if not self._include_subtitles(entry) or not entry.get('first_run_setup_saved'):
+            return False
+        return entry.get('first_run_payload_enabled', True) if self.first_run_funnel is None else self.first_run_funnel
+
+    def _include_devices(self, entry):
+        return 'asr_devices' in entry and (entry.get('device_payload_enabled', True)
+                                           if self.asr_devices is None else self.asr_devices)
 
     @staticmethod
     def _metrics(value):
@@ -244,6 +313,30 @@ class AggregateStore:
             for name in METRICS:
                 entry['totals'][name] += delta[name]
             entry['seen'][key] = {name: max(metrics[name], previous.get(name, 0)) for name in METRICS}
+            devices = shard.get('asr_devices')
+            if valid_asr_devices(devices):
+                merged = sorted(set(entry.get('asr_devices', ())).union(devices))
+                if merged != entry.get('asr_devices'):
+                    entry['asr_devices'] = merged
+                    changed.add(path.stem)
+            # Legacy executables can still read all coarse totals, shards and
+            # outbox slots after a patch rollback. Missing counts mean unknown.
+            presented = shard.get('subtitle_presentations')
+            if subtitle_usage.valid_counts(presented):
+                if shard.get('first_run_setup_saved') is True and not entry.get('first_run_setup_saved'):
+                    entry['first_run_setup_saved'] = True
+                    changed.add(path.stem)
+                if 'subtitle_totals' not in entry:
+                    entry['subtitle_totals'] = dict.fromkeys(subtitle_usage.FIELDS, 0)
+                    entry['subtitle_seen'] = {}
+                    changed.add(path.stem)
+                watermark = entry['subtitle_seen'].setdefault(key, dict.fromkeys(subtitle_usage.FIELDS, 0))
+                for field, count in presented.items():
+                    if count > watermark[field]:
+                        total = entry['subtitle_totals'][field] + count - watermark[field]
+                        entry['subtitle_totals'][field] = min(total, subtitle_usage.MAX_PRESENTATIONS)
+                        watermark[field] = count
+                        changed.add(path.stem)
             # Keep independent high watermarks so old writers can ignore this
             # extension without either erasing it or counting resurrected shards.
             try:
@@ -281,6 +374,24 @@ class AggregateStore:
             # An older executable may have advanced only the coarse revision.
             if enabled and entry.get('language_revision', 0) != entry['revision']:
                 changed.add(day)
+            include_subtitles = self._include_subtitles(entry)
+            include_first_run = self._include_first_run(entry)
+            include_devices = self._include_devices(entry)
+            if (include_devices != entry.get('device_payload_enabled', False)
+                    or (include_devices and entry.get('device_revision') != entry['revision'])):
+                changed.add(day)
+            if entry.get('device_pending') and entry['device_pending']['revision'] < entry['revision']:
+                entry['device_pending'] = None
+            if (include_first_run != entry.get('first_run_payload_enabled', False)
+                    or (include_first_run and entry.get('first_run_revision') != entry['revision'])):
+                changed.add(day)
+            if entry.get('first_run_pending') and entry['first_run_pending']['revision'] < entry['revision']:
+                entry['first_run_pending'] = None
+            if (include_subtitles != entry.get('subtitle_payload_enabled', False)
+                    or (include_subtitles and entry.get('subtitle_revision') != entry['revision'])):
+                changed.add(day)
+            if entry.get('subtitle_pending') and entry['subtitle_pending']['revision'] < entry['revision']:
+                entry['subtitle_pending'] = None
             pending = entry.get('language_pending')
             if pending and pending['revision'] < entry['revision']:
                 entry['language_pending'] = None
@@ -295,23 +406,47 @@ class AggregateStore:
                                 'package_type': self.package_type, 'metrics': deepcopy(entry['totals'])}
             if enabled:
                 payload['language_usage'] = deepcopy(entry.get('language_totals', []))
-            canonical = json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
-            payload['snapshot_id'] = hashlib.sha256(canonical.encode('ascii')).hexdigest()
-            # schema3 has a separate outbox slot invisible to legacy binaries.
-            entry['pending'] = None if enabled else payload
-            entry['language_pending'] = payload if enabled else None
+            include_subtitles = self._include_subtitles(entry)
+            if include_subtitles:
+                payload['metrics'].update(entry['subtitle_totals'])
+                entry['subtitle_revision'] = entry['revision']
+            include_first_run = self._include_first_run(entry)
+            if include_first_run:
+                payload['metrics']['first_run_setup_saved'] = 1
+                entry['first_run_revision'] = entry['revision']
+            if entry.get('first_run_setup_saved'):
+                entry['first_run_payload_enabled'] = include_first_run
+            include_devices = self._include_devices(entry)
+            if include_devices:
+                payload['asr_devices'] = entry['asr_devices'].copy()
+                entry['device_revision'] = entry['revision']
+            entry['device_payload_enabled'] = include_devices
+            payload['snapshot_id'] = self._snapshot_id(payload)
+            # Keep new payloads in their own slot so a rollback never posts an
+            # unnegotiated field. Existing versions can still read coarse totals.
+            slot = ('device_pending' if include_devices else 'first_run_pending' if include_first_run else
+                    'subtitle_pending' if include_subtitles else 'language_pending' if enabled else 'pending')
+            for name in PENDING_SLOTS:
+                entry[name] = payload if name == slot else None
+            if 'subtitle_totals' in entry:
+                entry['subtitle_payload_enabled'] = include_subtitles
             entry['language_payload_enabled'] = enabled
             if enabled:
                 entry['language_revision'] = entry['revision']
         self._save(state)
-        return [deepcopy(entry.get('language_pending') or entry.get('pending'))
-                for day, entry in sorted(state['days'].items())
-                if entry.get('language_pending') is not None or entry.get('pending') is not None]
+        return [deepcopy(entry[slot]) for day, entry in sorted(state['days'].items())
+                for slot in PENDING_SLOTS if entry.get(slot)]
 
     def acknowledge(self, payload):
         state = self._load()
         entry = state['days'].get(payload.get('date'))
         slot = 'language_pending' if payload.get('schema_version') == 3 else 'pending'
+        if 'cinema_subtitles_presented' in payload.get('metrics', {}):
+            slot = 'subtitle_pending'
+        if 'first_run_setup_saved' in payload.get('metrics', {}):
+            slot = 'first_run_pending'
+        if 'asr_devices' in payload:
+            slot = 'device_pending'
         if entry is None or entry.get(slot) != payload:
             return False
         entry[slot] = None

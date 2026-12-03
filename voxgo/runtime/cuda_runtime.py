@@ -7,6 +7,7 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
+from functools import lru_cache
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
@@ -15,6 +16,7 @@ from loguru import logger
 
 from voxgo.app_info import APP_VERSION, GITHUB_REPOSITORY, USER_AGENT
 from voxgo.runtime.dll_paths import configure_local_dll_paths
+from voxgo.runtime.paths import packaged_root
 from voxgo.update.checker import DEFAULT_UPDATE_MANIFEST_URL, fetch_update_manifest
 
 
@@ -29,6 +31,21 @@ CUDA_RUNTIME_REQUIRED_DLLS = (
     "cudart64_12.dll",
     "cudnn64_9.dll",
 )
+
+
+@lru_cache(maxsize=1)
+def cuda_device_available() -> bool:
+    """Probe the same backend that runs Whisper, once per application launch."""
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception as exc:
+        logger.debug("CUDA device probe failed: {}", exc)
+        return False
+
+
+def uses_gpu_profile(device, auto_cpu_fallback=False):
+    return device == "cuda" or (device == "auto" and not auto_cpu_fallback and cuda_device_available())
 
 
 @dataclass(frozen=True)
@@ -48,7 +65,7 @@ class CudaRuntimeInstallResult:
 
 def writable_runtime_root() -> Path:
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        return packaged_root()
     return Path(__file__).resolve().parents[2]
 
 

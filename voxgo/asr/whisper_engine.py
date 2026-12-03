@@ -22,6 +22,7 @@ import numpy as np
 import soxr
 
 from voxgo.runtime.dll_paths import configure_local_dll_paths
+from voxgo.runtime.cuda_runtime import cuda_device_available
 
 configure_local_dll_paths()
 
@@ -37,6 +38,7 @@ except Exception:
 from loguru import logger
 
 from voxgo.app_info import USER_AGENT
+from voxgo.config.models import normalize_cpu_threads
 from voxgo.asr.runaway_repetition import is_runaway_repetition
 from voxgo.languages import normalize_language_code, whisper_model_error
 
@@ -197,6 +199,7 @@ class WhisperConfig:
     fast_english_model_size: str = ""
     active_model_size: str = ""
     device: str = "cpu"
+    auto_cpu_fallback: bool = False  # Current process only, excluded from user settings.
     compute_type: str = "int8"
     auto_cpu_threads: bool = False
     cpu_threads: int = 2
@@ -262,6 +265,7 @@ class SpeechRecognizer:
         config: WhisperConfig = None,
         download_progress_callback: Optional[Callable[[ModelDownloadProgress], None]] = None,
         device_fallback_callback: Optional[Callable[[str, str], None]] = None,
+        inference_device_callback: Optional[Callable[[str], None]] = None,
     ):
         self.config = config or WhisperConfig()
         if self.config.vad_parameters is None:
@@ -269,6 +273,7 @@ class SpeechRecognizer:
         self.config.vad_parameters = sanitize_vad_parameters(self.config.vad_parameters)
         self._download_progress_callback = download_progress_callback
         self._device_fallback_callback = device_fallback_callback
+        self._inference_device_callback = inference_device_callback
         self._model: Optional[WhisperModel] = None
         self._model_path: Optional[str] = None
         self._loaded_model_size: str = ""
@@ -277,7 +282,6 @@ class SpeechRecognizer:
         self._cuda_runtime_disabled = False
         self._pending_cpu_fallback_notice = None
         self._notified_device_fallbacks = set()
-        self._last_cuda_availability_error = ""
         self._initialized = False
         self._configuration_lock = threading.Lock()
         self._pending_config = None
@@ -293,10 +297,10 @@ class SpeechRecognizer:
         with self._configuration_lock:
             self._pending_config = copied
 
-    @staticmethod
-    def _native_config_key(config):
+    def _native_config_key(self, config):
         return (config.active_model_size or config.model_size, config.device, config.compute_type,
-                config.auto_cpu_threads, config.cpu_threads, config.num_workers)
+                None if self._runtime_device == "cuda" else normalize_cpu_threads(config.cpu_threads),
+                config.num_workers)
 
     def _apply_pending_config(self, config_override=None):
         # Called by the speech worker between inferences, never by GUI settings.
@@ -821,11 +825,12 @@ class SpeechRecognizer:
             )
             return [("cpu", "int8")]
         if configured_device == "auto":
+            if self.config.auto_cpu_fallback:
+                return [("cpu", "int8")]
             if not self._is_cuda_runtime_available():
-                detail = self._last_cuda_availability_error or "No NVIDIA CUDA device was detected."
                 self._record_cpu_fallback_notice(
                     "cuda_unavailable",
-                    f"GPU/CUDA is not available, so VoxGo is using CPU. Reason: {detail}",
+                    "GPU/CUDA is not available, so VoxGo is using CPU. No usable NVIDIA CUDA device was detected.",
                 )
                 logger.info("未检测到可用 CUDA 运行环境，Whisper 使用 CPU")
                 return [("cpu", "int8")]
@@ -842,18 +847,7 @@ class SpeechRecognizer:
         return candidates
 
     def _is_cuda_runtime_available(self) -> bool:
-        self._last_cuda_availability_error = "CUDA runtime check failed."
-        try:
-            import ctranslate2
-            count = ctranslate2.get_cuda_device_count()
-            if count <= 0:
-                self._last_cuda_availability_error = "ctranslate2 detected 0 CUDA devices."
-                return False
-            self._last_cuda_availability_error = ""
-            return True
-        except Exception as e:
-            logger.debug("CUDA 运行环境不可用: {}", e)
-            return False
+        return cuda_device_available()
 
     def _compute_candidates_for_device(self, device: str) -> list:
         configured = (self.config.compute_type or "auto").strip().lower()
@@ -872,20 +866,7 @@ class SpeechRecognizer:
         return options
 
     def _resolved_cpu_threads(self) -> int:
-        configured = int(getattr(self.config, "cpu_threads", 2) or 0)
-        if not bool(getattr(self.config, "auto_cpu_threads", True)):
-            return max(1, min(8, configured or 2))
-
-        logical_cpus = os.cpu_count() or 4
-        if logical_cpus >= 16:
-            recommended = 6
-        elif logical_cpus >= 8:
-            recommended = 4
-        elif logical_cpus >= 4:
-            recommended = 3
-        else:
-            recommended = 2
-        return max(1, min(8, recommended))
+        return normalize_cpu_threads(self.config.cpu_threads)
 
     def _initial_prompt(self) -> Optional[str]:
         custom_prompt = (self.config.initial_prompt or "").strip()
@@ -994,15 +975,22 @@ class SpeechRecognizer:
         language = None if configured_language in (None, "", "auto") else configured_language
         initial_prompt = self._initial_prompt()
         try:
-            return self._transcribe_audio_array(audio_array, language, initial_prompt)
+            result = self._transcribe_audio_array(audio_array, language, initial_prompt)
         except Exception as e:
             if self.runtime_device == "cuda" and self._is_cuda_transcription_runtime_error(e):
                 logger.warning("CUDA transcription failed; falling back to CPU for this session: {}", e)
                 self._cuda_runtime_disabled = True
                 self.cleanup()
                 self.initialize()
-                return self._transcribe_audio_array(audio_array, language, initial_prompt)
-            raise
+                result = self._transcribe_audio_array(audio_array, language, initial_prompt)
+            else:
+                raise
+        if self._inference_device_callback and self._runtime_device in ("cuda", "cpu"):
+            try:
+                self._inference_device_callback(self._runtime_device)
+            except Exception as exc:
+                logger.debug("ASR device observation failed: {}", exc)
+        return result
 
     def _transcribe_audio_array(
         self,

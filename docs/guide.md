@@ -213,8 +213,7 @@ python main.py --benchmark-audio tests/assets/pubg_voice_30s.m4a
 | `whisper.fast_english_model_size` | 极速/纯英文环境使用的英文专用模型，默认 `base.en`，首次启用时按需下载 |
 | `whisper.device` | 识别设备，默认 `cpu`，用于游戏性能模式；也可手动选 `cuda` 启用 NVIDIA GPU / CUDA，或选 `auto` 使用 GPU 优先的降级策略 |
 | `whisper.compute_type` | 计算精度，默认 `int8`。CUDA 模式下 `auto` 会依次尝试 float16、int8_float16、float32，失败后降级 CPU；int8_float16 保留为实验选项，不作为默认 |
-| `whisper.auto_cpu_threads` | 是否按 CPU 核心数自动选择识别线程，默认关闭以保护游戏帧时间；关闭后使用 `whisper.cpu_threads` |
-| `whisper.cpu_threads` | CPU 加载/识别线程数，默认 2；首次下载模型后内存紧张时保持较小更稳 |
+| `whisper.cpu_threads` | CPU 识别线程数，默认 2，可选 1–4 |
 | `whisper.num_workers` | Whisper worker 数，默认 1；调高会增加内存占用 |
 | `whisper.model_download_source` | lite 包首次下载 Whisper 模型的下载源：`modelscope` 为 ModelScope 国内源（默认、推荐国内用户），`huggingface` 为官方 Hugging Face，`custom_hf_endpoint` 为自定义 Hugging Face Endpoint |
 | `whisper.model_download_endpoint` | 仅 `custom_hf_endpoint` 使用的 Hugging Face 兼容 Endpoint；ModelScope 不是 Hugging Face endpoint，不能填在这里 |
@@ -302,7 +301,8 @@ python main.py --benchmark-audio tests/assets/pubg_voice_30s.m4a
 
 ### 6. 翻译延迟高
 - 在齿轮设置里开启调试模式，复现一次后通过“提交反馈”复制最近延迟
-- 真实用户默认配置就是“极速 / 游戏性能”：CPU int8、2 线程、单 worker、翻译单并发，并默认使用 base 级性能模型，优先保护 PUBG、APEX、Valorant 等竞技游戏的帧时间；GPU 模式保留为用户手动选择的高性能硬件选项，不作为游戏模式默认值
+- “极速 / 游戏性能”使用 CPU int8、base 级模型、单 worker 和翻译单并发。切回 CPU 后默认使用极速和 2 线程，可在「设置 → 语音」选择 1–4 个线程。经典浮窗和电影字幕共用这项设置。
+- 手动选择 NVIDIA GPU 或自动检测到可用 CUDA 时，默认切换到均衡。此时极速模式和 CPU 线程数会变灰，并显示原因。自动检测使用 CPU 时可以调整线程。
 - 如果语音几乎全是英文，开启“纯英文环境”可使用 `base.en`，通常比通用 `base` 响应更快；首次开启会按需下载该模型
 - 检查网络连接
 - 降低 `whisper.model_size` 以加快识别
@@ -379,6 +379,10 @@ python -m unittest discover -s tests
 基础统计始终启用，用不跨日关联的每日标识统计「每日活跃安装数」，包含版本、安装包类型、当天是否首次启动、配置完成状态及详细统计开关和来源。它不代表真实人数，也不提供跨日留存；接收服务可见网络 IP，但不将 IP 存入 D1。
 
 详细使用与稳定性统计可在设置中关闭。新安装首次向导默认勾选，完成向导后才启用；升级保留历史开启、拒绝或未知状态。关闭详细统计不会关闭基础统计。两类统计均不上传语音、识别或翻译内容、API Key、硬件标识、文件路径、崩溃堆栈或错误正文。
+
+支持字幕模式统计的版本在开启详细统计后，按 UTC 日分别累计首次出现在经典浮窗和电影字幕中的真实译文条数。每条译文只归入首次呈现时的模式。管理仪表盘按所选日期统计使用过电影字幕的去重安装数和占比，可按版本与安装包查看汇总。上报内容只有两个计数，字幕条目标识留在客户端。
+
+首次启动当天，基础统计还记录向导是否打开，并结合已经保存的配置状态统计向导完成情况。开启详细统计后，客户端可在当日已保存配置的详细统计中标记首日样本，以便统计其中多少安装成功呈现了第一条字幕。两组统计分别计算，沿用各自的安装标识。首日以 UTC 划分。
 
 ## 演示画面
 

@@ -135,7 +135,10 @@ def cleanup_remote(root, current_epoch):
                     count += 1
                     used += size
             for directory in reversed(directories):
-                prune(directory)
+                # The active epoch's lifecycle writer can have a run marker
+                # before its first usage shard. It needs this root to finalize.
+                if directory != shards:
+                    prune(directory)
     except OSError:
         # Cleanup is never allowed to affect translation or shutdown.
         return

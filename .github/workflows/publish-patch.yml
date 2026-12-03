@@ -1,0 +1,125 @@
+name: Publish a VoxGo revision
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Existing full release version (for example 0.6.2)
+        required: true
+      revision:
+        description: Next sequential revision (1, 2, ...)
+        required: true
+
+permissions:
+  contents: write
+concurrency:
+  group: publish-voxgo-patch-${{ inputs.base }}
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      BASE: ${{ inputs.base }}
+      REVISION: ${{ inputs.revision }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Load exact base toolchain and published source inventories
+        id: base
+        run: |
+          if ($env:BASE -notmatch '^\d+\.\d+\.\d+$' -or $env:REVISION -notmatch '^[1-9]\d{0,5}$') { throw "Invalid release identity" }
+          $dir = New-Item -ItemType Directory build/patch-inputs -Force
+          gh release download "v$env:BASE" -D $dir -p 'patch-python.txt' -p 'patch-requirements.txt' -p '*-r0.inventory.json'
+          if ($LASTEXITCODE) { throw "Transition base assets missing" }
+          for ($i=1; $i -lt [int]$env:REVISION; $i++) {
+            gh release download "patch-v$env:BASE-r$i" -D $dir -p "*-r$i.inventory.json"
+            if ($LASTEXITCODE) { throw "Missing revision $i" }
+          }
+          $python = (Get-Content "$dir/patch-python.txt" -Raw).Trim()
+          if ($python -notmatch '^3\.\d+\.\d+$') { throw "Invalid Python version" }
+          "python=$python" >> $env:GITHUB_OUTPUT
+          $existing = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/patch-v$env:BASE-r$env:REVISION" --jq '.tag_name' 2>$null
+          if ($existing -eq "patch-v$env:BASE-r$env:REVISION") {
+            "published=true" >> $env:GITHUB_OUTPUT
+          }
+          exit 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.base.outputs.python }}
+      - name: Restore the base build environment and test
+        run: |
+          python -m venv .venv-win
+          .\.venv-win\Scripts\python -m pip install -r build/patch-inputs/patch-requirements.txt
+          if ($LASTEXITCODE) { throw "Dependency restore failed" }
+          .\.venv-win\Scripts\python -c "from voxgo.app_info import APP_VERSION; import os; assert APP_VERSION == os.environ['BASE']"
+          if ($LASTEXITCODE) { throw "Checkout and base have different app versions" }
+          .\.venv-win\Scripts\python -m unittest discover -s tests
+          if ($LASTEXITCODE) { throw "Tests failed" }
+
+      - name: Build target files without archiving full packages
+        if: steps.base.outputs.published != 'true'
+        run: |
+          gh release download "v$env:BASE" -p "VoxGo-v$env:BASE-lite.zip" -D build/patch-inputs
+          if ($LASTEXITCODE) { throw "Base launcher download failed" }
+          Expand-Archive -LiteralPath "build/patch-inputs/VoxGo-v$env:BASE-lite.zip" -DestinationPath build/base-launcher
+          $launcher = @(Get-ChildItem build/base-launcher -Filter VoxGo.exe -Recurse -File)
+          if ($launcher.Count -ne 1) { throw "Expected one published base launcher" }
+          .\scripts\collect_cuda_runtime.ps1
+          foreach ($edition in 'lite','full','full-cuda') {
+            .\scripts\build_portable.ps1 -TargetOnly -SkipLite:($edition -ne 'lite') -SkipFull:($edition -ne 'full') -SkipFullCuda:($edition -ne 'full-cuda')
+            .\.venv-win\Scripts\python scripts/windows_acceptance/verify_revision.py --source dist/VoxGo --launcher $launcher[0].DirectoryName --edition $edition
+            if ($LASTEXITCODE) { throw "Packaged startup or rollback failed for $edition" }
+            Move-Item -LiteralPath dist/VoxGo -Destination "build/patch-$edition"
+          }
+      - name: Sign all direct update routes
+        if: steps.base.outputs.published != 'true'
+        env:
+          VOXGO_PATCH_SIGNING_KEY: ${{ secrets.VOXGO_PATCH_SIGNING_KEY }}
+        run: |
+          foreach ($edition in 'lite','full','full-cuda') {
+            $sources = @(Get-ChildItem build/patch-inputs -Filter "$edition-r*.inventory.json" | ForEach-Object FullName)
+            .\.venv-win\Scripts\python scripts/revision_release.py patch --root "build/patch-$edition" --source @sources --revision $env:REVISION --out build/patch-assets
+            if ($LASTEXITCODE) { throw "Patch generation failed" }
+          }
+      - name: Publish immutable assets then advance the website indices
+        run: |
+          $tag = "patch-v$env:BASE-r$env:REVISION"
+          if ('${{ steps.base.outputs.published }}' -ne 'true') {
+            $assets = @(Get-ChildItem build/patch-assets -File)
+            gh release create $tag @($assets.FullName) --target $env:GITHUB_SHA --prerelease --latest=false --title "VoxGo $env:BASE r$env:REVISION" --notes "File updates for existing installations."
+            if ($LASTEXITCODE) { throw "Patch upload failed" }
+          }
+          # Read back all assets. An existing tag is reusable only with identical bytes.
+          gh release download $tag -D build/published-patch
+          if ($LASTEXITCODE) { throw "Patch readback failed" }
+          .\.venv-win\Scripts\python scripts/revision_release.py verify --assets build/published-patch --history build/patch-inputs --version $env:BASE --revision $env:REVISION
+          if ($LASTEXITCODE) { throw "Published signatures, inventories or payloads did not verify" }
+          git fetch origin main
+          if ($LASTEXITCODE) { throw "Unable to read website branch" }
+          git switch --detach origin/main
+          if ($LASTEXITCODE) { throw "Unable to select website branch" }
+          $site = New-Item -ItemType Directory "docs/patches/$env:BASE" -Force
+          foreach ($edition in 'lite','full','full-cuda') {
+            $index = Join-Path $site "$edition.json"
+            if (Test-Path $index) {
+              $envelope = Get-Content $index -Raw | ConvertFrom-Json
+              $current = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($envelope.payload)) | ConvertFrom-Json
+              if ($current.revision -gt [int]$env:REVISION) { throw "A newer revision is already live" }
+            }
+            Copy-Item "build/published-patch/$edition.json" $index -Force
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "docs/patches/$env:BASE"
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 1) {
+            git commit -m "Publish $tag patch indices"
+            if ($LASTEXITCODE) { throw "Could not commit patch indices" }
+            git push origin HEAD:main
+            if ($LASTEXITCODE) { throw "Could not publish patch indices" }
+          }
+

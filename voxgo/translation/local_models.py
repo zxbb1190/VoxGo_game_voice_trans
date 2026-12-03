@@ -15,6 +15,8 @@ import urllib.error
 from urllib.parse import urljoin, urlparse
 from dataclasses import dataclass
 
+from voxgo.runtime.paths import packaged_root
+
 
 @dataclass(frozen=True)
 class ModelFile:
@@ -113,7 +115,7 @@ def model_source_url(repository, revision, filename, source=DEFAULT_MODEL_SOURCE
 
 
 def default_model_root():
-    base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
+    base = packaged_root() if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
     return base / ".translation-models"
 
 

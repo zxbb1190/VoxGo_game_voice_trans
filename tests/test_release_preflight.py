@@ -1,11 +1,13 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.release_preflight import (
     PreflightError,
     _class_defaults,
     audit_packaging_inputs,
+    check_benchmark_and_packaging,
     check_release_notes,
     check_version_plumbing,
     parse_requirement_names,
@@ -14,6 +16,21 @@ from scripts.release_preflight import (
 
 
 class ReleasePreflightTests(unittest.TestCase):
+    def test_patch_signature_dependency_is_accepted_and_other_additions_are_flagged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            requirements = root / "requirements.txt"
+            requirements.write_text("cryptography==50.0.1\n", encoding="utf-8")
+            (root / "VoxGo.spec").touch()
+            (root / "scripts").mkdir()
+            (root / "scripts/build_portable.ps1").touch()
+            with patch("scripts.release_preflight._git_show", return_value=""), \
+                    patch("scripts.release_preflight.audit_packaging_inputs", return_value=[]):
+                check_benchmark_and_packaging(root, "published")
+                requirements.write_text("cryptography==50.0.1\nextra-package\n", encoding="utf-8")
+                with self.assertRaisesRegex(PreflightError, "extra-package"):
+                    check_benchmark_and_packaging(root, "published")
+
     def test_requirement_parser_normalizes_names_and_ignores_options(self):
         names = parse_requirement_names(
             "numpy==1.24.3\nPyAudioWPatch==0.2.12.8\n"

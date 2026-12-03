@@ -7,6 +7,7 @@ import uuid
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from voxgo.analytics.basic import (BasicTelemetry, daily_identity,
                                    canonical_hash, installation_state)
@@ -61,6 +62,57 @@ class BasicTests(unittest.TestCase):
         self.assertNotIn(self.seed, json.dumps(p))
         self.assertNotIn('telemetry_epoch', p)
         self.assertEqual(p['snapshot_id'], canonical_hash(p))
+
+    def test_first_run_milestones_survive_immediate_exit_and_midnight(self):
+        self.app['telemetry_install_origin'] = 'new_install'
+        self.write()
+        app = SimpleNamespace(**self.app)
+        self.uploader.record_first_run('started', app)
+        self.uploader.record_first_run('wizard', app)
+        self.app['setup_completed'] = app.setup_completed = True
+        self.write()
+        self.uploader.record_first_run('saved', app)
+        self.uploader.stop()
+        self.now += 86400
+        self.uploader = self.make()
+        self.config['first_run_funnel_schema'] = 1
+        self.uploader.sync_once()
+        self.assertEqual(self.calls[0][1], '/v1/config?first_run_funnel=1')
+        first, today = [call[2] for call in self.calls if call[0] == 'POST']
+        self.assertEqual((first['schema_version'], first['date'], first['wizard_shown'], first['setup_completed']),
+                         (2, '2026-09-23', True, True))
+        self.assertFalse(first['full_telemetry'])
+        self.assertEqual(first['snapshot_id'], canonical_hash(first))
+        self.assertNotIn('first_run_setup_saved', first)
+        self.assertNotIn('wizard_shown', today)
+        self.assertNotEqual(first['daily_id'], today['daily_id'])
+        self.assertFalse(today['first_run'])
+        self.calls.clear()
+        self.run_round()
+        self.assertEqual(self.calls, [])
+
+    def test_no_wizard_then_opened_and_legacy_worker_fallback(self):
+        self.app['telemetry_install_origin'] = 'new_install'
+        self.write()
+        app = SimpleNamespace(**self.app)
+        self.uploader.record_first_run('started', app)
+        self.uploader.sync_once()
+        old = self.calls[-1][2]
+        self.assertEqual(old['schema_version'], 1)
+        self.config['first_run_funnel_schema'] = 1
+        self.run_round()
+        unopened = self.calls[-1][2]
+        self.assertFalse(unopened['wizard_shown'])
+        self.assertGreater(unopened['revision'], old['revision'])
+        self.uploader.record_first_run('wizard', app)
+        self.reply = lambda p: (503, {}, {})
+        self.run_round()
+        pending = self.calls[-1][2]
+        self.assertTrue(pending['wizard_shown'])
+        self.uploader = self.make()
+        self.reply = lambda p: (200, {}, self.ack(p))
+        self.run_round()
+        self.assertEqual(self.calls[-1][2], pending)
 
     def test_basic_runs_with_full_off_and_sample_zero_once_per_day(self):
         self.uploader.sync_once()

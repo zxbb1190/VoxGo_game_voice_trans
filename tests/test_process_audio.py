@@ -47,7 +47,7 @@ class ProcessAudioTests(unittest.TestCase):
         stereo = np.tile(np.array([1000, -500], dtype=np.int16), (block_frames * 8, 1))
         capture._receive(stereo.tobytes())
         self.assertEqual(capture._audio_queue.qsize(), self.config.audio_queue_max_blocks)
-        mono = np.frombuffer(capture._audio_queue.get_nowait(), dtype=np.int16)
+        mono = np.frombuffer(capture._audio_queue.get_nowait()[0], dtype=np.int16)
         self.assertEqual(len(mono), block_frames)
         self.assertTrue(np.all(mono == 250))
         capture.stop()

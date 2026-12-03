@@ -7,6 +7,9 @@ import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+import wave
+
+import numpy as np
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt5.QtWidgets import QApplication
@@ -19,6 +22,15 @@ from voxgo.ui.overlay_window import GameOverlay
 
 
 class LiveCheckEvidenceTests(unittest.TestCase):
+    def test_each_packaged_sample_has_audible_speech_without_clipping(self):
+        samples = Path(__file__).resolve().parents[1] / "assets" / "speech-samples"
+        for language in ("en", "zh", "ja", "ko", "ru"):
+            with self.subTest(language=language), wave.open(str(samples / (language + ".wav")), "rb") as stream:
+                self.assertEqual((stream.getnchannels(), stream.getsampwidth(), stream.getframerate()), (1, 2, 16000))
+                pcm = np.frombuffer(stream.readframes(stream.getnframes()), dtype="<i2").astype(float) / 32768
+                self.assertGreater(np.sqrt(np.mean(pcm ** 2)), 0.035)
+                self.assertLess(np.max(np.abs(pcm)), 0.98)
+
     def test_long_check_has_bounded_evidence(self):
         check = LiveCheck(1, started_at=0)
         for index in range(1000):
@@ -128,6 +140,21 @@ class FirstSuccessQtTests(unittest.TestCase):
         self.controller.translation_received.emit(item, revision, text, error)
         self.overlay.update_translation(item, text, copyable=not error)
         self.qt.processEvents()
+
+    def test_sample_requires_loopback_and_does_not_complete_diagnostics_by_itself(self):
+        self.app._audio.capture.selected_device["is_loopback"] = True
+        self.controller.show_check()
+        self.controller.poll()
+        dialog = self.controller.dialog
+        self.assertTrue(dialog.sample_button.isEnabled())
+        with patch.dict("sys.modules", {"winsound": Mock(SND_FILENAME=1, SND_ASYNC=2, SND_NODEFAULT=4)}):
+            dialog.sample_button.click()
+            self.assertTrue(dialog.sample_timer.isActive())
+            self.assertFalse(self.controller.check.complete)
+            dialog.sample_timer.stop()
+        self.app.config.audio.source_mode = "process"
+        self.controller.poll()
+        self.assertFalse(dialog.sample_button.isEnabled())
 
     def test_actual_queued_translation_render_completes_check_and_invites_once(self):
         self.controller.show_check()

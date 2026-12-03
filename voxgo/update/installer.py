@@ -22,6 +22,7 @@ import zipfile
 from dataclasses import dataclass
 
 from voxgo.package_info import read_package_type
+from voxgo.runtime.paths import packaged_root
 from voxgo.update.checker import UpdateInfo, gitcode_lite_url
 
 MAX_DOWNLOAD_BYTES = 8 * 1024**3
@@ -56,7 +57,7 @@ def auto_update_supported():
 
 
 def detect_edition(app_dir=None):
-    root = Path(app_dir) if app_dir else Path(sys.executable).resolve().parent
+    root = Path(app_dir) if app_dir else packaged_root()
     marker = root / '_internal/package-info.json'
     if marker.exists():
         return read_package_type(marker)
@@ -98,7 +99,7 @@ class _TrustedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def download_package(url, checksum, destination, progress=None, *, gitcode_version=None, cancel=None):
+def download_package(url, checksum, destination, progress=None, *, gitcode_version=None, cancel=None, max_bytes=MAX_DOWNLOAD_BYTES):
     _validate_download_url(url, gitcode_version=gitcode_version)
     if not re.fullmatch(r'[0-9a-fA-F]{64}', checksum or ''):
         raise UpdateInstallError('Update manifest is missing a valid SHA256 checksum')
@@ -110,7 +111,7 @@ def download_package(url, checksum, destination, progress=None, *, gitcode_versi
         with opener.open(request, timeout=30) as response, open(destination, 'wb') as output:
             _validate_download_url(response.geturl(), redirected=True, gitcode_version=gitcode_version)
             total = int(response.headers.get('Content-Length', 0))
-            if total < 0 or total > MAX_DOWNLOAD_BYTES:
+            if total < 0 or total > max_bytes:
                 raise UpdateInstallError('Update package exceeds download limit')
             if total and shutil.disk_usage(Path(destination).parent).free < total + 256 * 1024**2:
                 raise UpdateInstallError('Not enough disk space for update download')
@@ -123,7 +124,7 @@ def download_package(url, checksum, destination, progress=None, *, gitcode_versi
                 if not chunk:
                     break
                 received += len(chunk)
-                if received > MAX_DOWNLOAD_BYTES:
+                if received > max_bytes:
                     raise UpdateInstallError('Update package exceeds download limit')
                 output.write(chunk)
                 digest.update(chunk)
@@ -209,7 +210,7 @@ def prepare_update(update: UpdateInfo, progress=None, edition=None, *, source='g
             raise UpdateInstallError('No verified GitCode mirror for this edition and version')
     elif source != 'github':
         raise UpdateInstallError('Unknown update source')
-    app_dir = Path(sys.executable).resolve().parent
+    app_dir = packaged_root()
     stage = Path(tempfile.mkdtemp(prefix='VoxGo-update-')).resolve()
     try:
         if stage == app_dir or app_dir in stage.parents:
@@ -264,10 +265,19 @@ try {
     $process = Get-Process -Id $plan.pid -ErrorAction Stop
     # Accessing Handle pins this specific process, avoiding PID reuse races.
     $handle = $process.Handle
-    if ($process.Path -ne (Join-Path $plan.app 'VoxGo.exe')) { throw 'Running executable mismatch' }
+    if ($process.Path -notin @((Join-Path $plan.app 'VoxGo.exe'), (Join-Path $plan.app '_internal\VoxGoApp.exe'))) { throw 'Running executable mismatch' }
+    $launcher = $null
+    if ($plan.launcher_pid) {
+        $parentProcess = Get-Process -Id $plan.launcher_pid -ErrorAction SilentlyContinue
+        if ($parentProcess -and $parentProcess.Path -eq (Join-Path $plan.app 'VoxGo.exe')) {
+            $null = $parentProcess.Handle
+            $launcher = $parentProcess
+        }
+    }
     Set-Content -LiteralPath (Join-Path $stage 'ready') -Value 'ready'
     if (-not $process.WaitForExit(120000)) { throw 'Application did not exit within two minutes; update cancelled' }
     $exited = $true
+    if ($launcher -and -not $launcher.WaitForExit(15000)) { throw 'Launcher is still in use' }
     Add-Type -TypeDefinition @'
 using System;
 using System.IO;
@@ -353,7 +363,7 @@ def launch_update(prepared: PreparedUpdate):
     """
     if not auto_update_supported():
         raise UpdateInstallError('Automatic installation requires the packaged Windows application')
-    if prepared.app_dir.resolve() != Path(sys.executable).resolve().parent:
+    if prepared.app_dir.resolve() != packaged_root():
         raise UpdateInstallError('Prepared update belongs to a different application')
     if not (prepared.payload_dir / 'VoxGo.exe').is_file():
         raise UpdateInstallError('Prepared update is no longer available')
@@ -375,7 +385,8 @@ def launch_update(prepared: PreparedUpdate):
         raise UpdateInstallError('Not enough disk space to install update while retaining rollback backup')
     plan = prepared.staging_dir / 'plan.json'
     plan.write_text(json.dumps({'app': str(prepared.app_dir), 'payload': str(prepared.payload_dir),
-                               'pid': os.getpid(), 'preserve': PRESERVE_PATHS}), encoding='utf-8')
+                               'pid': os.getpid(), 'launcher_pid': os.environ.get('VOXGO_LAUNCHER_PID', ''),
+                               'preserve': PRESERVE_PATHS}), encoding='utf-8')
     helper = prepared.staging_dir / 'install.ps1'
     helper.write_text(_HELPER, encoding='utf-8-sig')
     ready = prepared.staging_dir / 'ready'

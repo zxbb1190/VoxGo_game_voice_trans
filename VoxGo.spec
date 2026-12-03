@@ -11,7 +11,8 @@ block_cipher = None
 root = Path.cwd()
 include_model = os.environ.get("INCLUDE_MODEL", "0") == "1"
 include_cuda_runtime = os.environ.get("INCLUDE_CUDA_RUNTIME", "0") == "1"
-safe_config = root / "build" / "packaged_config" / "config.json"
+patch_build = os.environ.get("VOXGO_PATCH_BUILD") == "1"
+safe_config = Path(workpath) / "packaged_config" / "config.json"
 safe_config.parent.mkdir(parents=True, exist_ok=True)
 safe_config.write_text(
     (root / "config.example.json").read_text(encoding="utf-8"),
@@ -26,6 +27,7 @@ datas = [
     (str(package_info), "."),
     (str(safe_config), "."),
     (str(root / "assets" / "voxgo.ico"), "assets"),
+    (str(root / "assets" / "speech-samples"), "assets/speech-samples"),
     (str(root / "voxgo" / "mobile" / "static"), "voxgo/mobile/static"),
     (str(root / "voxgo/ui/_opencc/config"), "voxgo/ui/_opencc/config"),
     (str(root / "voxgo/ui/_opencc/dictionary"), "voxgo/ui/_opencc/dictionary"),
@@ -36,7 +38,7 @@ datas = [
 ]
 
 if include_model:
-    safe_models = root / "build" / "packaged_models" / ".models"
+    safe_models = Path(workpath) / "packaged_models" / ".models"
     shutil.rmtree(safe_models.parent, ignore_errors=True)
     safe_models.mkdir(parents=True, exist_ok=True)
     cachedir_tag = root / ".models" / "CACHEDIR.TAG"
@@ -200,7 +202,8 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="VoxGo",
+    name="VoxGoApp" if patch_build else "VoxGo",
+    contents_directory="." if patch_build else "_internal",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -222,5 +225,5 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name="VoxGo",
+    name="_internal" if patch_build else "VoxGo",
 )

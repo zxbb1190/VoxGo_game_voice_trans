@@ -28,6 +28,7 @@ def main():
         observed=json.loads((args.root/f'r1-ru-{segmentation}/audio.json').read_text(encoding='utf8'))[0]
         config=default_app_config();config.translation.source_lang='ru';config.translation.target_lang='zh'
         config.whisper.multilingual_asr_strategy=strategy
+        config.whisper.cpu_threads = 1 if strategy == "legacy" else 2
         migrate_runtime_defaults(config);sync_language_flow(config);apply_language_runtime_policy(config)
         config=effective_speech_config(config, experimental=True);config.whisper.local_files_only=True
         recognizer=SpeechRecognizer(config.whisper);recognizer.initialize()

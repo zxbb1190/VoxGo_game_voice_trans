@@ -236,6 +236,13 @@ def check_product_defaults(root: Path, base_ref: str) -> list[str]:
         for class_name, fields in classes.items():
             current_defaults = _class_defaults(current_source, class_name, fields)
             base_defaults = _class_defaults(base_source, class_name, fields)
+            if class_name == "WhisperDeviceConfig":
+                # The editable settings model now exposes the existing packaged default.
+                base_defaults.setdefault("cpu_threads", DEFAULT_CONFIG_PATHS["whisper.cpu_threads"])
+            if class_name == "WhisperConfig":
+                # A CUDA fallback belongs to the running session. A fresh process
+                # must probe its own hardware, including after a restart.
+                base_defaults.setdefault("auto_cpu_fallback", False)
             if class_name in {"AudioConfig", "AudioDeviceConfig"}:
                 # Application capture is opt-in. Preserve every historical audio
                 # tuning value and reject a changed/default-selected target.
@@ -321,7 +328,9 @@ def check_benchmark_and_packaging(root: Path, base_ref: str) -> list[str]:
     baseline = _git_show(root, base_ref, "requirements.txt")
     current_names = parse_requirement_names(requirements)
     baseline_names = parse_requirement_names(baseline)
-    added = current_names - baseline_names
+    # The transition base needs Ed25519 verification at runtime. Keep every
+    # unrelated addition subject to the existing dependency review.
+    added = current_names - baseline_names - {"cryptography"}
     benchmark_deps = current_names & BENCHMARK_ONLY_REQUIREMENTS
     if added:
         raise PreflightError(f"New application requirements versus {base_ref}: {sorted(added)}")
@@ -331,7 +340,7 @@ def check_benchmark_and_packaging(root: Path, base_ref: str) -> list[str]:
         _read(root, "VoxGo.spec"), _read(root, "scripts/build_portable.ps1")
     )
     return [
-        "No new requirements; no benchmark-only requirement",
+        "No unexpected new runtime requirements or benchmark-only requirements",
         *packaging_results,
     ]
 

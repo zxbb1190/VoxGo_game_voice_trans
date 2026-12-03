@@ -111,6 +111,8 @@ class CinemaWidgetTests(unittest.TestCase):
         self.overlay._cinema_view.timeline.clock = lambda: self.now
         self.presented = []
         self.overlay.subtitle_presented.connect(self.presented.append)
+        self.used_modes = []
+        self.overlay.subtitle_mode_used.connect(self.used_modes.append)
         self.overlay.show()
         self.pump()
 
@@ -128,6 +130,21 @@ class CinemaWidgetTests(unittest.TestCase):
         self.overlay.update_translation(name, text, copyable=True)
         self.pump()
 
+    def test_speech_thread_control_is_shared_by_both_subtitle_modes(self):
+        self.overlay.show_settings()
+        dialog = self.overlay._settings_dialog
+        spin = dialog.cpu_threads_spin
+        self.assertEqual((spin.minimum(), spin.maximum(), spin.value()), (1, 4, 2))
+        for count in (1, 3, 4, 2):
+            spin.setValue(count)
+            self.assertEqual(self.pipeline_callback.call_args.args[4].cpu_threads, count)
+            self.pipeline_callback.reset_mock()
+            for mode in ('cinema', 'classic'):
+                dialog.display_mode_combo.setCurrentIndex(dialog.display_mode_combo.findData(mode))
+                self.assertEqual(self.overlay.config.display_mode, mode)
+                self.assertEqual((spin.value(), self.overlay.whisper_config.cpu_threads), (count, count))
+            self.pipeline_callback.assert_not_called()
+
     def test_switching_and_settings_do_not_call_the_pipeline(self):
         self.add()
         self.overlay.set_display_mode('cinema')
@@ -142,6 +159,44 @@ class CinemaWidgetTests(unittest.TestCase):
         self.assertFalse(self.overlay.is_cinema())
         self.assertEqual(len(self.overlay._translations), 1)
         self.pipeline_callback.assert_not_called()
+        self.assertEqual(self.used_modes, ['classic'])
+
+    def test_first_painted_mode_owns_each_result_across_repaints_and_mode_changes(self):
+        painted = []
+        self.overlay.subtitle_first_paint.connect(painted.append)
+        self.add('first')
+        self.overlay.set_display_mode('cinema')
+        self.pump()
+        self.add('second')
+        self.overlay.update_translation('second', '修订译文', copyable=True)
+        self.overlay._cinema_view.repaint()
+        self.pump()
+        self.overlay.set_display_mode('classic')
+        self.overlay.hide()
+        self.overlay.show()
+        self.pump()
+        self.assertEqual(self.used_modes, ['classic', 'cinema'])
+        self.assertEqual(painted, ['first', 'second'])
+
+    def test_hidden_result_is_counted_only_in_the_mode_that_eventually_paints_it(self):
+        self.overlay.hide()
+        self.add('hidden')
+        self.assertEqual(self.used_modes, [])
+        self.overlay.set_display_mode('cinema')
+        self.overlay.show()
+        self.pump()
+        self.assertEqual(self.used_modes, ['cinema'])
+
+    def test_switches_notices_and_failed_or_empty_translations_do_not_count(self):
+        self.overlay.add_translation('VoxGo', 'Testing the subtitle overlay')
+        self.overlay.add_translation_with_id('test', 'sample', 'pending')
+        self.overlay.update_translation('test', '', copyable=True)
+        self.overlay.update_translation('test', 'translation failed', copyable=False)
+        self.pump()
+        self.overlay.show_settings()
+        self.overlay._settings_dialog.display_mode_combo.setCurrentIndex(1)
+        self.pump()
+        self.assertEqual(self.used_modes, [])
 
     def test_each_mode_keeps_its_own_geometry(self):
         self.overlay.move(70, 90)
@@ -173,6 +228,7 @@ class CinemaWidgetTests(unittest.TestCase):
         self.assertEqual(self.overlay._cinema_view.timeline.cue.item_id, 'new')
         self.assertIn('new', self.presented)
         self.assertNotIn('old', self.presented)
+        self.assertEqual(self.used_modes, ['cinema'])
 
     def test_hidden_or_expired_cues_do_not_count_as_presented(self):
         self.overlay.set_display_mode('cinema')
@@ -185,6 +241,7 @@ class CinemaWidgetTests(unittest.TestCase):
         self.assertEqual(self.presented, [])
         self.add('fresh')
         self.assertIn('fresh', self.presented)
+        self.assertEqual(self.used_modes, ['cinema'])
 
     def test_clear_and_remove_do_not_reveal_previous_caption(self):
         self.overlay.set_display_mode('cinema')

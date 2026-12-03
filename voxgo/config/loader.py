@@ -27,7 +27,8 @@ from voxgo.translation import TranslationConfig, normalize_translation_provider
 from voxgo.update.checker import UpdateSettings, normalize_update_channel
 from voxgo.i18n import UI_LANGUAGE_ZH, normalize_ui_language
 from voxgo.languages import normalize_language_flow
-from voxgo.config.models import DISPLAY_SETTING_NAMES
+from voxgo.config.models import DEFAULT_CPU_THREADS, DISPLAY_SETTING_NAMES, normalize_cpu_threads
+from voxgo.runtime.cuda_runtime import uses_gpu_profile
 
 from voxgo.config.schema import (
     OPPOSITE_LANGUAGE,
@@ -60,7 +61,6 @@ WHISPER_BEAM_SIZE_BY_LATENCY_MODE = {
 }
 GAME_PERFORMANCE_MODEL_SIZE = "base"
 GAME_PERFORMANCE_ENGLISH_MODEL_SIZE = "base.en"
-GAME_PERFORMANCE_CPU_THREADS = 2
 ASR_IMPACT_MODE_NORMAL = "normal"
 ASR_IMPACT_MODE_LOW = "low"
 ASR_IMPACT_MODE_ULTRA_LOW = "ultra_low"
@@ -157,21 +157,11 @@ def normalize_asr_impact_mode(value: str) -> str:
     return text if text in ASR_IMPACT_MODES else ASR_IMPACT_MODE_LOW
 
 
-def _game_performance_cpu_threads(config: AppConfig) -> int:
-    impact_mode = normalize_asr_impact_mode(getattr(config.whisper, "asr_impact_mode", ASR_IMPACT_MODE_LOW))
-    if impact_mode in {ASR_IMPACT_MODE_LOW, ASR_IMPACT_MODE_ULTRA_LOW}:
-        return 1
-    return GAME_PERFORMANCE_CPU_THREADS
-
-
 def apply_game_performance_policy(config: AppConfig) -> bool:
     """Clamp runtime work for fast mode so games keep priority."""
     if normalize_latency_mode(getattr(config.audio, "latency_mode", LATENCY_MODE_BALANCED)) != LATENCY_MODE_FAST:
         return False
-    config.whisper.device = "cpu"
     config.whisper.compute_type = "int8"
-    config.whisper.auto_cpu_threads = False
-    config.whisper.cpu_threads = _game_performance_cpu_threads(config)
     config.whisper.num_workers = 1
     config.translation.max_concurrent_requests = 1
     config.translation.context_messages = 0
@@ -180,12 +170,23 @@ def apply_game_performance_policy(config: AppConfig) -> bool:
 
 def apply_language_runtime_policy(config: AppConfig):
     """Apply language-direction runtime choices after source/target are normalized."""
-    latency_mode = normalize_latency_mode(getattr(config.audio, "latency_mode", LATENCY_MODE_BALANCED))
+    latency_mode = _compatible_latency_mode(config)
     is_english_to_chinese = config.translation.source_lang == "en"
     if is_english_to_chinese:
         apply_english_realtime_latency_bias(config.audio, latency_mode)
     config.whisper.active_model_size = _active_whisper_model_size(config, latency_mode, is_english_to_chinese)
     apply_game_performance_policy(config)
+
+
+def _compatible_latency_mode(config):
+    device = normalize_whisper_device(config.whisper.device)
+    config.whisper.device = device
+    mode = normalize_latency_mode(config.audio.latency_mode)
+    if mode == LATENCY_MODE_FAST and uses_gpu_profile(device, config.whisper.auto_cpu_fallback):
+        config.audio.latency_mode = LATENCY_MODE_BALANCED
+        config.whisper.compute_type = "auto"
+        return apply_audio_latency_preset(config.audio)
+    return mode
 
 
 def apply_section_data(config: AppConfig, data: dict, sections: list):
@@ -214,6 +215,14 @@ def load_user_settings(config: AppConfig, runtime_dir: Path):
     try:
         with open(settings_path, "r", encoding="utf-8-sig") as f:
             data = json.load(f)
+        # Old Fast profiles saved their forced 1 as if it were a user choice.
+        # New saves omit the retired auto_cpu_threads flag, including manual 1.
+        whisper = data.get("whisper", {})
+        if ("auto_cpu_threads" in whisper and whisper.get("cpu_threads") == 1
+                and normalize_latency_mode(data.get("audio", {}).get("latency_mode")) == LATENCY_MODE_FAST
+                and normalize_asr_impact_mode(whisper.get("asr_impact_mode")) in
+                {ASR_IMPACT_MODE_LOW, ASR_IMPACT_MODE_ULTRA_LOW}):
+            whisper.pop("cpu_threads")
         apply_section_data(config, data, USER_SETTINGS_SECTIONS)
         from voxgo.analytics.migration import read_consent_authority
         authority = read_consent_authority(Path(runtime_dir), data.get('app', {}))
@@ -305,10 +314,6 @@ def migrate_runtime_defaults(config: AppConfig, preserve_existing_audio_tuning: 
     config.debug.diagnostics_audio_dir = str(
         getattr(config.debug, "diagnostics_audio_dir", "diagnostics/audio") or "diagnostics/audio"
     ).strip() or "diagnostics/audio"
-    if not hasattr(config.whisper, "cpu_threads"):
-        config.whisper.cpu_threads = 2
-    if not hasattr(config.whisper, "auto_cpu_threads"):
-        config.whisper.auto_cpu_threads = False
     if not hasattr(config.whisper, "num_workers"):
         config.whisper.num_workers = 1
     if not hasattr(config.whisper, "fast_model_size"):
@@ -340,11 +345,10 @@ def migrate_runtime_defaults(config: AppConfig, preserve_existing_audio_tuning: 
     config.whisper.fast_english_model_size = (
         str(getattr(config.whisper, "fast_english_model_size", "") or "").strip()
     )
-    config.whisper.auto_cpu_threads = _coerce_bool(getattr(config.whisper, "auto_cpu_threads", False), False)
-    try:
-        config.whisper.cpu_threads = max(1, min(8, int(getattr(config.whisper, "cpu_threads", 2) or 2)))
-    except Exception:
-        config.whisper.cpu_threads = 2
+    if _coerce_bool(getattr(config.whisper, "auto_cpu_threads", False), False):
+        config.whisper.cpu_threads = DEFAULT_CPU_THREADS
+    config.whisper.auto_cpu_threads = False
+    config.whisper.cpu_threads = normalize_cpu_threads(getattr(config.whisper, "cpu_threads", None))
     try:
         config.whisper.num_workers = max(1, min(2, int(getattr(config.whisper, "num_workers", 1) or 1)))
     except Exception:
@@ -356,6 +360,7 @@ def migrate_runtime_defaults(config: AppConfig, preserve_existing_audio_tuning: 
         config.audio.latency_mode = normalize_latency_mode(
             getattr(config.audio, "latency_mode", LATENCY_MODE_BALANCED)
         )
+    _compatible_latency_mode(config)
     latency_mode = apply_audio_latency_preset(config.audio)
     is_english_to_chinese = str(getattr(config.translation, "source_lang", "") or "").strip().lower() == "en"
     if is_english_to_chinese:
@@ -557,8 +562,7 @@ def serialize_user_settings(config: AppConfig) -> dict:
             "fast_english_model_size": str(getattr(config.whisper, "fast_english_model_size", "") or "").strip(),
             "device": normalize_whisper_device(config.whisper.device),
             "compute_type": str(getattr(config.whisper, "compute_type", "auto") or "auto").strip() or "auto",
-            "auto_cpu_threads": _coerce_bool(getattr(config.whisper, "auto_cpu_threads", True), True),
-            "cpu_threads": int(getattr(config.whisper, "cpu_threads", 2) or 2),
+            "cpu_threads": normalize_cpu_threads(config.whisper.cpu_threads),
             "num_workers": int(getattr(config.whisper, "num_workers", 1) or 1),
             "model_download_source": normalize_model_download_source(
                 getattr(config.whisper, "model_download_source", "modelscope"),

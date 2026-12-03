@@ -42,6 +42,7 @@ from voxgo.ui.config_models import (
     _beta_language_notice,
 )
 from voxgo.ui.widgets import AudioTestPanel, TranslationTestRunner
+from voxgo.languages import LOCAL_DIRECTIONS, normalize_language_flow
 
 
 class FeedbackDialog(QDialog):
@@ -367,9 +368,22 @@ class FirstRunWizard(QDialog):
         layout.addWidget(self.wizard_language_note)
         layout.addSpacing(10)
         layout.addLayout(form)
+        self.offline_start = QPushButton()
+        self.online_start = QPushButton()
+        self.offline_start.clicked.connect(lambda: self._choose_translation_path(True))
+        self.online_start.clicked.connect(lambda: self._choose_translation_path(False))
+        layout.addWidget(self.offline_start)
+        layout.addWidget(self.online_start)
         layout.addStretch()
         page.setLayout(layout)
         return page
+
+    def _choose_translation_path(self, offline):
+        provider = self.wizard_provider_combo.currentData()
+        if offline or provider == "local":
+            provider = "local" if offline else "openai_compatible"
+        self.wizard_provider_combo.setCurrentIndex(self.wizard_provider_combo.findData(provider))
+        self.stack.setCurrentIndex(1)
 
     def _build_translation_page(self) -> QWidget:
         page = QWidget()
@@ -538,6 +552,12 @@ class FirstRunWizard(QDialog):
         if hasattr(self, "audio_source_selector"):
             self.audio_source_selector.set_language(language)
         self.setWindowTitle(_tr(language, "VoxGo 首次启动向导", "VoxGo First-Run Setup"))
+        self.offline_start.setText(_tr(language, "使用离线翻译（无需 API Key）\n仅支持中文与英语互译",
+                                       "Use offline translation (no API key)\nChinese ↔ English only"))
+        self.online_start.setText(_tr(language, "使用我的翻译 API\n支持中文、英语、日语、韩语和俄语",
+                                      "Use my translation API\nChinese, English, Japanese, Korean and Russian"))
+        self.offline_start.setVisible(normalize_language_flow(self.translation_config.source_lang,
+            self.translation_config.target_lang) in LOCAL_DIRECTIONS)
 
         self.wizard_language_title.setText(_tr(language, "选择界面语言", "Choose Your Interface Language"))
         self.wizard_language_note.setText(_tr(
@@ -545,7 +565,6 @@ class FirstRunWizard(QDialog):
             "此选择会立即应用到首次启动向导，并保存为 VoxGo 的界面语言。",
             "This choice applies to the setup wizard immediately and becomes the VoxGo interface language.",
         ))
-        self.wizard_language_label.setText(_tr(language, "界面语言", "Interface Language"))
 
         self.wizard_translation_title.setText(_tr(language, "先确认翻译接口", "Check Your Translation Provider"))
         self.wizard_translation_note.setText(_tr(
@@ -620,6 +639,11 @@ class FirstRunWizard(QDialog):
         self.wizard_local_model_panel.setVisible(is_local)
         self.wizard_local_model_panel.refresh_language(self._ui_language)
         self.wizard_api_key_input.setEnabled(not is_local)
+        for widget in (self.wizard_api_key_label, self.wizard_api_key_input):
+            widget.setVisible(not is_local)
+        for widget in (self.wizard_model_label, self.wizard_model_input,
+                       self.wizard_endpoint_label, self.wizard_endpoint_input):
+            widget.setVisible(not is_local and not is_google)
         self.wizard_api_key_input.setPlaceholderText(
             "Google Cloud Translation API Key"
             if is_google

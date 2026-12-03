@@ -1,8 +1,9 @@
 param(
-    [string]$Version = "0.6.1",
+    [string]$Version = "0.6.2",
     [switch]$SkipLite,
     [switch]$SkipFull,
     [switch]$SkipFullCuda,
+    [switch]$TargetOnly,
     [switch]$SkipCudaRuntimeZip
 )
 
@@ -108,12 +109,24 @@ function Build-Portable {
         }
     }
 
+    # Local unsigned previews retain the original single-entry layout.
+    $env:VOXGO_PATCH_BUILD = if ($TargetOnly -or $env:VOXGO_PATCH_PUBLIC_KEY) { "1" } else { "0" }
     $env:INCLUDE_MODEL = $IncludeModel
     $env:INCLUDE_CUDA_RUNTIME = if ($IncludeCudaRuntimeForPackage) { "1" } else { "0" }
 
     Remove-Item -Recurse -Force "dist\VoxGo" -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force "build\VoxGo" -ErrorAction SilentlyContinue
-    Invoke-Checked $Python @("-m", "PyInstaller", "--clean", "--noconfirm", "VoxGo.spec")
+    # The patchable app and its DLLs are collected together under _internal.
+    $distRoot = if ($env:VOXGO_PATCH_BUILD -eq "1") { "dist\VoxGo" } else { "dist" }
+    Invoke-Checked $Python @("-m", "PyInstaller", "--clean", "--noconfirm", "--distpath", $distRoot, "VoxGo.spec")
+
+    if ($TargetOnly) { return }
+    if ($env:VOXGO_PATCH_PUBLIC_KEY) {
+        Copy-Item -LiteralPath "dist\VoxGoLauncher\VoxGo.exe" -Destination "dist\VoxGo\VoxGo.exe"
+        Copy-Item -Recurse -LiteralPath "dist\VoxGoLauncher\_updater" -Destination "dist\VoxGo\_updater"
+        Invoke-Checked $Python @("scripts/revision_release.py", "base", "--version", $Version,
+                                "--root", "dist/VoxGo", "--out", "release")
+    }
 
     $packageName = "VoxGo-v$Version-$Edition"
     $packageDir = "release\$packageName"
@@ -177,6 +190,10 @@ function Build-CudaRuntimeZip {
     Write-Host "  sha256: $hash"
 }
 
+if ($env:VOXGO_PATCH_PUBLIC_KEY -and -not $TargetOnly) {
+    Invoke-Checked $Python @("-m", "PyInstaller", "--noconfirm", "installer/launcher.spec")
+}
+
 if (-not $SkipLite) {
     Build-Portable -Edition "lite" -IncludeModel "0" -IncludeCudaRuntimeForPackage $false
 }
@@ -190,7 +207,8 @@ if (-not $SkipFullCuda) {
     Build-Portable -Edition "full-cuda" -IncludeModel "1" -IncludeCudaRuntimeForPackage $true
 }
 
-Build-CudaRuntimeZip
+if (-not $TargetOnly) { Build-CudaRuntimeZip }
 
+Remove-Item Env:\VOXGO_PATCH_BUILD -ErrorAction SilentlyContinue
 Remove-Item Env:\INCLUDE_MODEL -ErrorAction SilentlyContinue
 Remove-Item Env:\INCLUDE_CUDA_RUNTIME -ErrorAction SilentlyContinue

@@ -1,4 +1,7 @@
 from dataclasses import dataclass, field
+from collections import deque
+from math import ceil
+from statistics import median
 
 from voxgo.audio.capture import SpeechSegment
 
@@ -28,6 +31,7 @@ class LatencyTrace:
     translation_started_at: float = 0.0
     translation_finished_at: float = 0.0
     overlay_updated_at: float = 0.0
+    voice_end_monotonic: float = 0.0
 
     def summary_ms(self) -> dict:
         wait_ms = self._elapsed_ms(self.queued_at, self.dequeued_at)
@@ -58,6 +62,34 @@ class LatencyTrace:
         if not start or not end:
             return 0
         return int(round(max(0.0, end - start) * 1000))
+
+
+class VisibleSubtitleLatency:
+    """UI-thread samples from captured voice to the first actual subtitle paint."""
+    def __init__(self):
+        self.pending = {}
+        self.samples = deque(maxlen=128)
+
+    def await_paint(self, item_id, voice_end):
+        if voice_end > 0:
+            self.pending[item_id] = voice_end
+            if len(self.pending) > self.samples.maxlen:
+                self.pending.pop(next(iter(self.pending)))
+
+    def painted(self, item_id, now):
+        voice_end = self.pending.pop(item_id, None)
+        if voice_end is not None and now >= voice_end:
+            elapsed = round((now - voice_end) * 1000)
+            self.samples.append(elapsed)
+            return elapsed
+
+    def summary(self):
+        if not self.samples:
+            return {}
+        ordered = sorted(self.samples)
+        return {"voice_to_paint_ms": self.samples[-1], "voice_to_paint_count": len(ordered),
+                "voice_to_paint_p50_ms": round(median(ordered)),
+                "voice_to_paint_p95_ms": ordered[ceil(.95 * len(ordered)) - 1]}
 
 
 @dataclass

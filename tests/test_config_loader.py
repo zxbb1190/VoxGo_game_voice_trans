@@ -36,7 +36,7 @@ class ConfigLoaderTest(unittest.TestCase):
         self.assertEqual(config.whisper.compute_type, "int8")
         self.assertEqual(config.whisper.asr_impact_mode, "low")
         self.assertFalse(config.whisper.auto_cpu_threads)
-        self.assertEqual(config.whisper.cpu_threads, 1)
+        self.assertEqual(config.whisper.cpu_threads, 2)
         self.assertEqual(config.whisper.num_workers, 1)
         self.assertEqual(config.translation.max_concurrent_requests, 1)
 
@@ -49,7 +49,7 @@ class ConfigLoaderTest(unittest.TestCase):
         self.assertEqual(config.whisper.compute_type, "int8")
         self.assertEqual(config.whisper.asr_impact_mode, "low")
         self.assertFalse(config.whisper.auto_cpu_threads)
-        self.assertEqual(config.whisper.cpu_threads, 1)
+        self.assertEqual(config.whisper.cpu_threads, 2)
         self.assertEqual(config.whisper.num_workers, 1)
         self.assertEqual(config.translation.max_concurrent_requests, 1)
 
@@ -115,7 +115,8 @@ class ConfigLoaderTest(unittest.TestCase):
 
             config = load_config(str(config_path), runtime_dir)
 
-            self.assertEqual(config.audio.latency_mode, LATENCY_MODE_FAST)
+            self.assertEqual(config.audio.latency_mode, LATENCY_MODE_BALANCED)
+            self.assertEqual(config.whisper.device, "cuda")
             self.assertEqual(config.translation.source_lang, "zh")
             self.assertEqual(config.translation.target_lang, "en")
             self.assertEqual(config.whisper.language, "zh")
@@ -163,7 +164,7 @@ class ConfigLoaderTest(unittest.TestCase):
         self.assertEqual(load_like_fast.whisper.device, "cpu")
         self.assertEqual(load_like_fast.whisper.compute_type, "int8")
         self.assertFalse(load_like_fast.whisper.auto_cpu_threads)
-        self.assertEqual(load_like_fast.whisper.cpu_threads, 1)
+        self.assertEqual(load_like_fast.whisper.cpu_threads, 2)
         self.assertEqual(load_like_fast.whisper.num_workers, 1)
         self.assertEqual(load_like_fast.translation.max_concurrent_requests, 1)
         self.assertEqual(load_like_fast.translation.context_messages, 0)
@@ -189,7 +190,7 @@ class ConfigLoaderTest(unittest.TestCase):
         self.assertEqual(config.whisper.active_model_size, "base")
         self.assertFalse(config.whisper.pure_english_environment)
         self.assertEqual(config.whisper.device, "cpu")
-        self.assertEqual(config.whisper.cpu_threads, 1)
+        self.assertEqual(config.whisper.cpu_threads, 2)
 
     def test_fast_mode_normal_asr_impact_keeps_two_cpu_threads(self):
         config = default_app_config()
@@ -204,10 +205,11 @@ class ConfigLoaderTest(unittest.TestCase):
         self.assertEqual(config.whisper.active_model_size, "base")
         self.assertEqual(config.whisper.cpu_threads, 2)
 
-    def test_fast_mode_ultra_low_asr_impact_uses_tiny_one_thread(self):
+    def test_fast_mode_ultra_low_asr_impact_uses_tiny_with_user_threads(self):
         config = default_app_config()
         config.audio.latency_mode = LATENCY_MODE_FAST
         config.whisper.asr_impact_mode = "ultra-low"
+        config.whisper.cpu_threads = 3
 
         migrate_runtime_defaults(config, preserve_existing_audio_tuning=False)
         sync_language_flow(config)
@@ -215,7 +217,7 @@ class ConfigLoaderTest(unittest.TestCase):
 
         self.assertEqual(config.whisper.asr_impact_mode, "ultra_low")
         self.assertEqual(config.whisper.active_model_size, "tiny")
-        self.assertEqual(config.whisper.cpu_threads, 1)
+        self.assertEqual(config.whisper.cpu_threads, 3)
 
     def test_fast_pure_english_ultra_low_asr_impact_uses_tiny_en(self):
         config = default_app_config()
@@ -224,6 +226,7 @@ class ConfigLoaderTest(unittest.TestCase):
         config.translation.target_lang = "zh"
         config.whisper.pure_english_environment = True
         config.whisper.asr_impact_mode = "ultra_low"
+        config.whisper.cpu_threads = 1
 
         migrate_runtime_defaults(config, preserve_existing_audio_tuning=False)
         sync_language_flow(config)
@@ -322,6 +325,33 @@ class ConfigLoaderTest(unittest.TestCase):
 
         self.assertEqual((source, target), ("en", "zh"))
         self.assertEqual(config.whisper.language, "en")
+
+    def test_old_fast_profile_threads_migrate_and_manual_values_survive_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            settings = directory / "user_settings.json"
+            settings.write_text(json.dumps({
+                "audio": {"latency_mode": "fast"},
+                "whisper": {"cpu_threads": 1, "auto_cpu_threads": False, "asr_impact_mode": "low"},
+            }), encoding="utf-8")
+            config = load_config(runtime_dir=directory)
+            self.assertEqual(config.whisper.cpu_threads, 2)
+            for count in (1, 2, 3, 4):
+                config.whisper.cpu_threads = count
+                self.assertTrue(save_user_settings(config, directory))
+                config = load_config(runtime_dir=directory)
+                self.assertEqual(config.whisper.cpu_threads, count)
+
+    def test_legacy_manual_threads_and_out_of_range_values(self):
+        for raw, mode, automatic, expected in ((1, "balanced", False, 1), (3, "fast", False, 3),
+                (8, "accurate", False, 4), (-3, "balanced", False, 1), ("bad", "fast", False, 2),
+                (4, "balanced", True, 2)):
+            with self.subTest(raw=raw, mode=mode), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                (directory / "user_settings.json").write_text(json.dumps({
+                    "audio": {"latency_mode": mode}, "whisper": {"cpu_threads": raw, "auto_cpu_threads": automatic},
+                }), encoding="utf-8")
+                self.assertEqual(load_config(runtime_dir=directory).whisper.cpu_threads, expected)
 
     def test_serialize_user_settings_preserves_expected_sections(self):
         data = serialize_user_settings(default_app_config())

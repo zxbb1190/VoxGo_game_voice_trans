@@ -247,6 +247,7 @@ class WhisperDeviceConfig:
     multilingual_asr_strategy: str = "legacy"
     model_download_source: str = "modelscope"
     model_download_endpoint: str = ""
+    cpu_threads: int = 2
 
 
 UPDATE_CHANNEL_OPTIONS = (
@@ -371,6 +372,11 @@ def _build_feedback_report(
     provider_label = localize_text(ui_language, TRANSLATION_PROVIDERS.get(provider, provider))
     # Build from known diagnostic fields, never arbitrary config/log strings.
     source = last_latency_summary or {}
+    paint_line = []
+    paint_keys = ("voice_to_paint_ms", "voice_to_paint_p50_ms", "voice_to_paint_p95_ms", "voice_to_paint_count")
+    if all(type(source.get(k)) is int and 0 <= source[k] <= 3600000 for k in paint_keys):
+        label = _tr(ui_language, "语音结束到字幕绘制（最近 / P50 / P95，毫秒）", "Voice end to subtitle paint (latest / P50 / P95, ms)")
+        paint_line = [f"- {label}: {source[paint_keys[0]]} / {source[paint_keys[1]]} / {source[paint_keys[2]]} (n={source[paint_keys[3]]})"]
     latency = {}
     for key in ('wait_ms', 'recognition_ms', 'translation_ms', 'overlay_ms', 'total_ms',
                 'segment_voice_ms', 'segment_total_ms', 'whisper_cpu_threads'):
@@ -417,6 +423,7 @@ def _build_feedback_report(
             f"- Translation: {latency.get('translation_ms', 0)} ms",
             f"- Overlay update: {latency.get('overlay_ms', 0)} ms",
             f"- Total: {latency.get('total_ms', 0)} ms",
+            *paint_line,
             "",
             *_recognition_runtime_lines(latency, ui_language),
             "",
@@ -456,6 +463,7 @@ def _build_feedback_report(
         f"- 翻译耗时：{latency.get('translation_ms', 0)} ms",
         f"- 浮窗更新：{latency.get('overlay_ms', 0)} ms",
         f"- 总延迟：{latency.get('total_ms', 0)} ms",
+        *paint_line,
         "",
         *_recognition_runtime_lines(latency, ui_language),
         "",

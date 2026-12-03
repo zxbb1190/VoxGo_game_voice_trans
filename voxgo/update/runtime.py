@@ -69,6 +69,16 @@ class UpdateRuntime:
         except Exception as exc:
             result = UpdateCheckResult("error", message=str(exc))
 
+        if result.status == "current" and (manual or settings.enabled) and not is_stopping():
+            from voxgo.update.patch_client import check_patch
+            try:
+                patch = check_patch(self._app_version, settings,
+                                    lambda: is_stopping() or (settings.enabled and not self._get_config().update.enabled))
+                result = patch or result
+            except Exception as exc:
+                logger.warning("Patch check failed: {}", exc)
+                if manual:
+                    result = UpdateCheckResult("patch_error")
         config = self._get_config()
         config.update.last_check_at = float(getattr(result, "checked_at", time.time()) or time.time())
         self._save_settings()

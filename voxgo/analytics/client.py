@@ -20,17 +20,21 @@ class LocalAnalytics:
 
     def __init__(self, root, app_version, *, flush_interval=30.0, storage_root=None, cleanup_hook=None,
                  collection_allowed=None, count_start=True, lifecycle_root=None,
-                 language_usage_allowed=None):
+                 language_usage_allowed=None, subtitle_modes=False, first_setup_day=None, asr_devices=False):
         self._root = Path(storage_root) if storage_root is not None else Path(root) / 'analytics'
         self._version = app_version
         self._cleanup_hook = cleanup_hook
         self._collection_allowed = collection_allowed
         self._language_usage_allowed = language_usage_allowed
+        self._subtitle_modes = subtitle_modes
+        self._asr_devices = asr_devices
+        self._first_setup_day = first_setup_day
         self._count_start = count_start
         self._lifecycle_root = Path(lifecycle_root) if lifecycle_root is not None else None
         self._lifecycle = None
         self._lifecycle_abandoned = threading.Event()
         self._lifecycle_guard = threading.RLock()
+        self._snapshot_guard = threading.Lock()
         self._lifecycle_finalized = False
         self._clean_exit_worker = None
         self._package_type = package_type()
@@ -58,6 +62,14 @@ class LocalAnalytics:
 
     def observe(self, name, elapsed_ms):
         self._submit('observe', name, elapsed_ms)
+
+    def record_asr_device(self, device):
+        if self._asr_devices and device in ('cpu', 'cuda'):
+            self._submit('record_asr_device', device, datetime.now(timezone.utc).date())
+
+    def record_subtitle_presented(self, mode):
+        if self._subtitle_modes and mode in ('classic', 'cinema'):
+            self._submit('record_subtitle_presented', mode, datetime.now(timezone.utc).date())
 
     def asr_segment(self, duration_ms, forced=False, short=False, mode=None):
         self._submit('asr_segment', duration_ms, forced, short, mode)
@@ -119,6 +131,8 @@ class LocalAnalytics:
             if self._lifecycle is not None and self._can_collect():
                 self._lifecycle.mark_clean_exit()
                 self._cleanup()
+            elif self._lifecycle is not None:
+                self._lifecycle.discard()
             self._lifecycle_finalized = True
 
     def _start_lifecycle(self):
@@ -131,13 +145,15 @@ class LocalAnalytics:
             self._lifecycle = LifecycleTracker(self._lifecycle_root, self._package_type, self._version)
             self._lifecycle.start()
             if self._lifecycle_abandoned.is_set() or not self._can_collect():
-                self._lifecycle.abandon()
+                self._lifecycle.discard()
 
     def abandon_lifecycle(self):
         self._lifecycle_abandoned.set()
-        with self._lifecycle_guard:
+        # Wait for any already-authorized snapshot write before retiring the
+        # collector. Normal exit only needs the separate lifecycle lock.
+        with self._snapshot_guard, self._lifecycle_guard:
             if self._lifecycle is not None:
-                self._lifecycle.abandon()
+                self._lifecycle.discard()
 
     def _cleanup(self):
         # Enforce one budget across process directories, including damaged/temp files.
@@ -199,11 +215,11 @@ class LocalAnalytics:
             store = DailySnapshotStore(self._root / uuid.uuid4().hex,
                 today=lambda: datetime.now(timezone.utc).date())
             metrics = DailyMetrics(store, self._version, package_type=self._package_type,
-                                   language_usage_allowed=self._language_usage_allowed)
-            with self._lifecycle_guard:
-                if self._lifecycle_abandoned.is_set() or not self._can_collect():
-                    return
-                self._start_lifecycle()
+                                   language_usage_allowed=self._language_usage_allowed,
+                                   subtitle_modes=self._subtitle_modes, first_setup_day=self._first_setup_day,
+                                   asr_devices=self._asr_devices)
+            self._start_lifecycle()
+            with self._snapshot_guard:
                 if self._lifecycle_abandoned.is_set() or not self._can_collect():
                     return
                 if self._count_start:
@@ -258,7 +274,7 @@ class LocalAnalytics:
                     remainder -= seconds
                 finishing = self._stopped.is_set() and self._queue.empty()
                 if finishing or now - last_flush >= self._interval:
-                    with self._lifecycle_guard:
+                    with self._snapshot_guard:
                         if self._lifecycle_abandoned.is_set() or not self._can_collect():
                             self._stopped.set()
                             return
@@ -311,6 +327,34 @@ class AuthorizedAnalytics:
                     if acquired:
                         store.snapshots()  # Prune expired aggregate days even offline.
 
+    def first_setup_saved(self):
+        """Keep the eligible zero-caption run even if Qt closes before the writer starts."""
+        self.refresh_consent()
+        epoch = self._epoch
+        if not epoch:
+            return
+        from . import subtitle_usage
+        from .aggregation import AggregateStore
+        from .consent import may_upload
+        from .migration import settings_lock
+        day = datetime.now(timezone.utc).date().isoformat()
+        with settings_lock(self.root):
+            config = self.get_consent()
+            if (not may_upload(self._remote_consent(epoch), True)
+                    or getattr(config, 'telemetry_install_origin', '') != 'new_install'
+                    or getattr(config, 'basic_first_run_date', '') != day
+                    or getattr(config, 'setup_completed', False) is not True):
+                return
+            # Separate, zero-event shard. Repeated saves and concurrent instances
+            # overwrite the same marker without incrementing sessions or subtitles.
+            shard = uuid.uuid5(uuid.UUID(epoch), 'first-run-setup-saved').hex
+            folder = self.root / 'analytics-remote' / epoch / 'shards' / shard
+            AggregateStore(folder, self.version)._atomic(folder / (day + '.json'), {
+                'schema_version': 2, 'date': day, 'metrics': {}, 'first_run_setup_saved': True,
+                'subtitle_presentations': dict.fromkeys(subtitle_usage.FIELDS, 0),
+                'asr_devices': [],
+            })
+
     def _remote_consent(self, epoch):
         # Read durable consent before every HTTP request, so revocation in a
         # second process also disables this process. Missing/corrupt = denied.
@@ -333,6 +377,8 @@ class AuthorizedAnalytics:
         from .consent import may_upload
         from .uploader import RemoteUploader
         with self._lock:
+            if self._stopping:
+                return
             try:
                 config = self.get_consent()
             except Exception:
@@ -342,7 +388,7 @@ class AuthorizedAnalytics:
                 valid_epoch = str(uuid.UUID(epoch)) == epoch
             except (ValueError, TypeError, AttributeError):
                 valid_epoch = False
-            allowed = (not self._stopping and may_upload(config, True) and valid_epoch
+            allowed = (may_upload(config, True) and valid_epoch
                        and may_upload(self._remote_consent(epoch), True))
             if not allowed or epoch != self._epoch:
                 if self.uploader:
@@ -360,6 +406,10 @@ class AuthorizedAnalytics:
                     lifecycle_root=remote_root,
                     collection_allowed=lambda: may_upload(self._remote_consent(epoch), True),
                     language_usage_allowed=lambda: self._language_usage_allowed(epoch),
+                    subtitle_modes=True, asr_devices=True,
+                    first_setup_day=(getattr(config, 'basic_first_run_date', None)
+                                     if getattr(config, 'telemetry_install_origin', None) == 'new_install'
+                                     and getattr(config, 'setup_completed', False) is True else None),
                     count_start=not self._remote_started)
                 self._remote_started = True
                 self.remote.set_active(*self._active)
@@ -390,6 +440,18 @@ class AuthorizedAnalytics:
 
     def observe(self, name, elapsed_ms):
         self._call('observe', name, elapsed_ms)
+
+    def record_asr_device(self, device):
+        remote = self.remote
+        if remote is not None and not self._stopping:
+            remote.record_asr_device(device)
+
+    def record_subtitle_presented(self, mode):
+        # The presentation callback runs on Qt's UI thread. The authorized
+        # writer rechecks durable consent before persisting, the uploader before POST.
+        remote = self.remote
+        if remote is not None and not self._stopping:
+            remote.record_subtitle_presented(mode)
 
     def asr_segment(self, duration_ms, forced=False, short=False, mode=None):
         self._call('asr_segment', duration_ms, forced, short, mode)

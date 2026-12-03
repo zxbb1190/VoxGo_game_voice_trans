@@ -14,6 +14,7 @@ from pathlib import Path
 
 from voxgo.analytics.aggregation import AggregateStore
 from voxgo.analytics.client import LocalAnalytics
+from voxgo.analytics.basic import BasicStore, daily_identity
 from voxgo.analytics.daily_metrics import CLASSIFIED_COUNTERS, METRICS
 
 
@@ -27,7 +28,7 @@ const apiRoot = process.argv[1];
 const load = name => import(pathToFileURL(join(apiRoot, name)));
 const [{ default: worker }, { canonical, digest, validate }, { getDashboardStats }] =
   await Promise.all([load('src/index.js'), load('lib/validation.js'), load('lib/admin-stats.js')]);
-const { legacy, current, now, classifiedKeys } = JSON.parse(readFileSync(0, 'utf8'));
+const { legacy, current, subtitles, basic, now, classifiedKeys } = JSON.parse(readFileSync(0, 'utf8'));
 class D1 {
   sqlite = new DatabaseSync(':memory:');
   prepare(sql) {
@@ -107,7 +108,46 @@ assert.equal((await post(await resign(olderWriter))).status, 200);
 const preserved = db.sqlite.prepare('SELECT * FROM telemetry_daily').get();
 for (const key of classifiedKeys) assert.equal(preserved[key], current.metrics[key]);
 assert.equal(preserved.diagnostics_classification_reported, 1);
+migrate('0007_language_usage.sql');
+env.LANGUAGE_USAGE_TELEMETRY_ENABLED = 'true';
+const capability = async path => (await worker.fetch(new Request('https://api.voxgo.cn/v1/config' + path), env)).json();
+const both = '?language_usage=1&subtitle_modes=1';
+assert.equal((await capability(both)).subtitle_modes_schema, undefined);
+migrate('0008_subtitle_modes.sql');
+assert.equal((await capability('')).subtitle_modes_schema, undefined);
+assert.equal((await capability('?language_usage=1')).subtitle_modes_schema, undefined);
+assert.equal((await capability(both)).language_usage_schema, 1);
+assert.equal((await capability(both)).subtitle_modes_schema, 1);
+assert.equal((await capability(both+'&first_run_funnel=1')).first_run_funnel_schema, undefined);
+migrate('0009_first_run_funnel.sql');
+assert.equal((await capability(both+'&first_run_funnel=1')).first_run_funnel_schema, 1);
+assert.equal((await capability('?asr_devices=1')).asr_devices_schema, undefined);
+migrate('0010_asr_devices.sql');
+assert.equal((await capability(both)).asr_devices_schema, undefined);
+assert.equal((await capability(both+'&asr_devices=1')).asr_devices_schema, 1);
+Object.assign(env, {BASIC_TELEMETRY_ENABLED:'true', BASIC_IP_LIMITER:allow, BASIC_DAILY_LIMITER:allow});
+const basicResponse = await worker.fetch(new Request('https://api.voxgo.cn/v1/telemetry/basic', {
+  method:'POST', headers:{'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},
+  body:JSON.stringify(basic),
+}),env);
+assert.equal(basicResponse.status,200);
+assert.equal((await basicResponse.json()).snapshot_id,basic.snapshot_id);
+const subtitleAck = await post(subtitles);
+assert.equal(subtitleAck.status, 200);
+assert.equal(subtitleAck.body.snapshot_id, subtitles.snapshot_id);
+assert.equal((await post(subtitles)).status, 200);
 const dashboard = await getDashboardStats(db, 7, now + 86400000);
+const modes = dashboard.breakdowns.subtitle_modes;
+assert.equal(dashboard.breakdowns.asr_devices.both_installs, 1);
+assert.equal(dashboard.breakdowns.asr_devices.gpu_rate, 100);
+assert.equal(modes.both_installs, 1);
+assert.equal(modes.cinema_adoption_rate, 100);
+assert.equal(modes.cinema_subtitle_share, 75);
+const funnel = dashboard.breakdowns.first_run_funnel;
+assert.equal(funnel.basic.wizard_shown, 1);
+assert.equal(funnel.basic.setup_completion_rate, 100);
+assert.equal(funnel.full.first_run_setup_saved, 1);
+assert.equal(funnel.full.first_subtitle_rate, 100);
 const output = JSON.stringify(dashboard);
 for (const forbidden of ['install_id', 'daily_id', 'snapshot_id', current.install_id]) {
   assert.equal(output.includes(forbidden), false);
@@ -158,8 +198,33 @@ class TelemetryApiContractTests(unittest.TestCase):
             self.assertEqual(current['metrics']['asr_segments'], 7)
             self.assertEqual(current['metrics']['api_translation_failed'], 6)
             self.assertEqual(current['metrics']['api_translation_failed_timeout'], 2)
+            # Exercise another run of the real client on the same durable identity.
+            self.assertTrue(store.acknowledge(current))
+            collector = LocalAnalytics(root, '0.5.3-dev', storage_root=Path(root) / 'shards',
+                                       count_start=False, subtitle_modes=True, first_setup_day=str(day),
+                                       asr_devices=True)
+            for device in ('cpu', 'auto', 'cuda', 'cuda'):
+                collector.record_asr_device(device)
+            for mode in ('classic', 'cinema', 'cinema', 'cinema', 'invalid'):
+                collector.record_subtitle_presented(mode)
+            collector.stop()
+            collector._thread.join(3)
+            # The intervening old-format writer uses current.revision + 1.
+            self.assertTrue(store.acknowledge(store.snapshots()[0]))
+            store.language_usage = True
+            store.asr_devices = True
+            subtitles = store.snapshots()[0]
+            self.assertEqual(subtitles['asr_devices'], ['cpu', 'cuda'])
+            self.assertEqual(subtitles['metrics']['first_run_setup_saved'], 1)
+            basic_store = BasicStore(Path(root) / 'basic')
+            state = basic_store.load()
+            basic_store.refresh(state, dict(schema_version=1, date=str(day), daily_id=daily_identity(str(uuid.uuid4()), str(day)),
+                app_version='0.6.2', package_type='lite', first_run=True, setup_completed=True, full_telemetry=True,
+                full_telemetry_source='new_install_default'))
+            state['days'][str(day)].update(wizard_shown=True, wizard_dirty=True)
+            basic = basic_store.prepare_uploads(state, True)[0]
             result = subprocess.run(['node', '--input-type=module', '-e', NODE_ACCEPTANCE, str(api_root)],
-                input=json.dumps(dict(legacy=legacy, current=current,
+                input=json.dumps(dict(legacy=legacy, current=current, subtitles=subtitles, basic=basic,
                     classifiedKeys=sorted(CLASSIFIED_COUNTERS),
                     now=int(datetime.now(timezone.utc).timestamp() * 1000))),
                 text=True, encoding='utf-8', capture_output=True, timeout=30, check=False)
@@ -167,6 +232,7 @@ class TelemetryApiContractTests(unittest.TestCase):
             response = json.loads(result.stdout)
             self.assertEqual(response['ack']['snapshot_id'], current['snapshot_id'])
             self.assertFalse(store.acknowledge(legacy))
-            self.assertTrue(store.acknowledge(current))
+            self.assertFalse(store.acknowledge(current))
+            self.assertTrue(store.acknowledge(subtitles))
             self.assertEqual(store.snapshots(), [])
             self.assertEqual(len(response['checks']), 10)

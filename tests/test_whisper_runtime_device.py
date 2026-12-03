@@ -152,8 +152,11 @@ class WhisperRuntimeDeviceTest(unittest.TestCase):
             notices = []
             recognizer = SpeechRecognizer(config, device_fallback_callback=lambda reason, message: notices.append((reason, message)))
 
+            devices = []
+            recognizer._inference_device_callback = devices.append
             result = recognizer.transcribe_audio_bytes_with_language(b"\x01\x00" * 1600, sample_rate=16000)
 
+        self.assertEqual(devices, ["cpu"])
         self.assertEqual(fake_model.calls, [("cuda", "float32"), ("cpu", "int8")])
         self.assertEqual(result.text, "hello")
         self.assertEqual(config.device, "cuda")
@@ -184,6 +187,21 @@ class WhisperRuntimeDeviceTest(unittest.TestCase):
         self.assertEqual(trace.whisper_device, "cpu")
         self.assertEqual(trace.whisper_compute_type, "int8")
         self.assertEqual(trace.whisper_cpu_threads, 4)
+
+    def test_gpu_is_observed_only_after_inference_returns(self):
+        devices = []
+        recognizer = SpeechRecognizer(WhisperConfig(device="cuda", local_files_only=True),
+                                      inference_device_callback=devices.append)
+        with patch("voxgo.asr.whisper_engine.WhisperModel", FakeWhisperModelFactory()):
+            recognizer.initialize()
+        self.assertEqual(devices, [])
+        with patch.object(recognizer, "_transcribe_audio_array", side_effect=ValueError("invalid input")):
+            with self.assertRaises(ValueError):
+                recognizer.transcribe_audio_bytes_with_language(b"\x00\x00" * 1600, sample_rate=16000)
+        self.assertEqual(devices, [])
+        with patch.object(recognizer, "_transcribe_audio_array", return_value=SimpleNamespace(text="hello")):
+            recognizer.transcribe_audio_bytes_with_language(b"\x00\x00" * 1600, sample_rate=16000)
+        self.assertEqual(devices, ["cuda"])
 
 
 if __name__ == "__main__":

@@ -134,14 +134,15 @@ class RawQueue:
         return getattr(self.original, name)
 
     def get_nowait(self):
-        data = self.original.get_nowait()
+        block = self.original.get_nowait()
+        data = block[0] if isinstance(block, tuple) else block
         spans = self.owner.journal.byte_spans[id(data)]
         if self.owner.processing and threading.get_ident() == self.owner.processing_thread:
             self.owner.drained.extend(spans)
             self.owner.drained_blocks += 1
         else:
             self.owner.journal.event("raw_queue_drop", spans=spans, reason="production_drop_oldest")
-        return data
+        return block
 
 
 class ObservedCapture(SystemAudioCapture):

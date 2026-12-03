@@ -2,7 +2,9 @@
 import math
 import threading
 from copy import deepcopy
+from datetime import date
 from .language_usage import direction_key, usage_map, usage_rows, MAX_COUNT
+from . import subtitle_usage
 
 COUNTERS = {'app_starts', 'sessions', 'session_seconds', 'offline_sessions',
             'api_sessions', 'translation_success', 'translation_failed',
@@ -33,10 +35,17 @@ METRICS |= {n + '_' + bucket for n in LATENCIES for bucket in BUCKETS}
 LIMIT = 10 ** 12
 
 
+def valid_asr_devices(value):
+    return value in ([], ["cpu"], ["cuda"], ["cpu", "cuda"])
+
+
 class DailyMetrics:
     def __init__(self, store, app_version, package_type='unknown', environment=None,
-                 language_usage_allowed=None):
+                 language_usage_allowed=None, subtitle_modes=False, first_setup_day=None, asr_devices=False):
         self.store = store
+        self.subtitle_modes = subtitle_modes
+        self.asr_devices = asr_devices
+        self.first_setup_day = first_setup_day
         self.language_usage_allowed = language_usage_allowed
         self.app_version = app_version
         self.package_type = package_type
@@ -57,6 +66,15 @@ class DailyMetrics:
         snapshot = {'schema_version': 2, 'date': day, 'app_version': self.app_version,
                 'package_type': self.package_type, 'environment': self.environment.copy(),
                 'metrics': clean}
+        if self.subtitle_modes:
+            if day == self.first_setup_day:
+                snapshot['first_run_setup_saved'] = True
+            counts = data.get('subtitle_presentations') if valid else None
+            snapshot['subtitle_presentations'] = (counts.copy() if subtitle_usage.valid_counts(counts)
+                                                   else dict.fromkeys(subtitle_usage.FIELDS, 0))
+        if self.asr_devices:
+            devices = data.get('asr_devices') if valid else None
+            snapshot['asr_devices'] = devices.copy() if valid_asr_devices(devices) else []
         if valid and 'language_usage' in data:
             try:
                 from .language_usage import validate_totals
@@ -89,6 +107,36 @@ class DailyMetrics:
     def _valid_elapsed(elapsed_ms):
         return (type(elapsed_ms) in (int, float) and math.isfinite(elapsed_ms)
                 and 0 <= elapsed_ms <= 3600000)
+
+    def _event_snapshot(self, event_day):
+        self._rollover()
+        if event_day is None or event_day.isoformat() == self.day:
+            return self.snapshot
+        if not 0 < (date.fromisoformat(self.day) - event_day).days < self.store.retention_days:
+            return None
+        day = event_day.isoformat()
+        if day not in self._pending:
+            self._pending[day] = self._load(day)
+        return self._pending[day]
+
+    def record_asr_device(self, device, inference_day=None):
+        if not self.asr_devices or device not in ("cpu", "cuda"):
+            return
+        with self._lock:
+            snapshot = self._event_snapshot(inference_day)
+            if snapshot is not None and device not in snapshot['asr_devices']:
+                snapshot['asr_devices'] = sorted([*snapshot['asr_devices'], device])
+
+    def record_subtitle_presented(self, mode, presented_day=None):
+        if not self.subtitle_modes or mode not in subtitle_usage.MODES:
+            return
+        with self._lock:
+            snapshot = self._event_snapshot(presented_day)
+            if snapshot is None:
+                return
+            field = f'{mode}_subtitles_presented'
+            counts = snapshot['subtitle_presentations']
+            counts[field] = min(subtitle_usage.MAX_PRESENTATIONS, counts[field] + 1)
 
     def _observe_locked(self, prefix, elapsed_ms):
         metrics = self.snapshot['metrics']

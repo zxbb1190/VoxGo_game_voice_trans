@@ -26,6 +26,8 @@ def strategy_config(models,strategy):
     config=copy.deepcopy(default_app_config())
     config.translation.source_lang,config.translation.target_lang="ru","zh"
     config.whisper.multilingual_asr_strategy=strategy
+    # Reproduce the original experiment independently of the client default.
+    config.whisper.cpu_threads = 1 if strategy == "legacy" else 2
     migrate_runtime_defaults(config);sync_language_flow(config);apply_language_runtime_policy(config);sync_whisper_vad_limit(config)
     config=copy.deepcopy(effective_speech_config(config, experimental=True))
     config.whisper.model_dir=str(models.resolve());config.whisper.local_files_only=True

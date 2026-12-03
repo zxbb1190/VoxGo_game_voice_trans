@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, for example 0.6.1"
+        description: "Release version, for example 0.6.2"
         required: true
-        default: "0.6.1"
+        default: "0.6.2"
 
 permissions:
   contents: write
@@ -65,8 +65,19 @@ jobs:
 
       - name: Build portable packages
         shell: powershell
+        env:
+          VOXGO_PATCH_PUBLIC_KEY: ${{ vars.VOXGO_PATCH_PUBLIC_KEY }}
         run: |
+          if (-not $env:VOXGO_PATCH_PUBLIC_KEY) { throw 'Configure VOXGO_PATCH_PUBLIC_KEY before publishing the transition base.' }
           .\scripts\build_portable.ps1 -Version "$env:APP_VERSION"
+
+      - name: Verify packaged revision updates and rollback
+        shell: pwsh
+        run: |
+          foreach ($edition in 'lite','full','full-cuda') {
+            .\.venv-win\Scripts\python scripts/windows_acceptance/verify_revision.py --source "release/VoxGo-v$env:APP_VERSION-$edition" --launcher dist/VoxGoLauncher --edition $edition
+            if ($LASTEXITCODE) { throw "Revision acceptance failed for $edition" }
+          }
 
       - name: Write release notes
         shell: pwsh
@@ -85,6 +96,9 @@ jobs:
             release/VoxGo-v${{ env.APP_VERSION }}-full.zip
             release/VoxGo-v${{ env.APP_VERSION }}-full-cuda.zip
             release/VoxGo-v${{ env.APP_VERSION }}-cuda-runtime.zip
+            release/*-r0.inventory.json
+            release/patch-python.txt
+            release/patch-requirements.txt
           fail_on_unmatched_files: true
           make_latest: true
           overwrite_files: true

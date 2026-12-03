@@ -49,6 +49,24 @@ class TranslationCleaningTest(unittest.TestCase):
             "\u53d1\u73b0\u654c\u4eba",
         )
 
+    def test_questions_do_not_match_cached_commands(self):
+        for text in ("Fall back?", "Right?", "“Cover me？！”", "Go? Go!"):
+            with self.subTest(text=text):
+                self.assertEqual(local_phrase_cache_lookup(text, "en", "zh"), "")
+        self.assertEqual(local_phrase_cache_lookup("FALL BACK!", "en", "zh"), "撤退")
+
+    def test_custom_questions_and_commands_have_separate_cache_entries(self):
+        config = TranslationConfig(local_phrase_cache={
+            "en:zh": {"Right?": "对吧？", "Right": "右侧"},
+            "zh:en": {"掩护我？": "Can you cover me?"},
+        })
+        for text in ("Right?", "RIGHT ？！", "“right??”"):
+            with self.subTest(text=text):
+                self.assertEqual(local_phrase_cache_lookup(text, "en", "zh", config), "对吧？")
+        self.assertEqual(local_phrase_cache_lookup("Right!", "en", "zh", config), "右侧")
+        self.assertEqual(local_phrase_cache_lookup("掩护我?", "zh", "en", config), "Can you cover me?")
+        self.assertEqual(local_phrase_cache_lookup("掩护我", "zh", "en", config), "Cover me")
+
     def test_game_translator_uses_cache_before_api_key_check(self):
         translator = GameTranslator(TranslationConfig(source_lang="en", target_lang="zh", api_key=""))
 

@@ -34,6 +34,24 @@ class WizardApiSetupTests(unittest.TestCase):
         self.addCleanup(self.runner_patch.stop)
         self.addCleanup(self.runner.assert_not_called)
 
+    def test_start_paths_open_the_selected_provider_and_preserve_credentials(self):
+        self.wizard.wizard_api_key_input.setText("qa-key")
+        self.wizard.back_button.click()
+        self.assertTrue(self.wizard.offline_start.isVisible())
+        self.wizard.offline_start.click()
+        self.assertEqual(self.wizard.stack.currentIndex(), 1)
+        self.assertEqual(self.wizard.wizard_provider_combo.currentData(), "local")
+        self.assertFalse(self.wizard.wizard_api_key_input.isVisible())
+        self.wizard.back_button.click()
+        self.wizard.online_start.click()
+        self.assertEqual(self.wizard.wizard_provider_combo.currentData(), "openai_compatible")
+        self.assertTrue(self.wizard.wizard_api_key_input.isVisible())
+        self.assertEqual(self.wizard.wizard_api_key_input.text(), "qa-key")
+        self.wizard.back_button.click()
+        self.wizard.translation_config.source_lang = "ja"
+        self.wizard._refresh_ui_language()
+        self.assertFalse(self.wizard.offline_start.isVisible())
+
     def close_wizard(self):
         self.wizard.reject()
         self.wizard.deleteLater()

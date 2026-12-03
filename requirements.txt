@@ -28,3 +28,4 @@ uvicorn==0.24.0
 pywin32==306
 keyboard==0.13.5
 loguru==0.7.3
+cryptography==50.0.1

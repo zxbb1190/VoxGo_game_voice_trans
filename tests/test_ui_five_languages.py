@@ -6,10 +6,11 @@ from pathlib import Path
 from string import Formatter
 import tempfile
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PyQt5.QtCore import QCoreApplication
-from PyQt5.QtWidgets import QApplication, QLabel, QMessageBox, QTabWidget
+from PyQt5.QtWidgets import QApplication, QFormLayout, QLabel, QMessageBox, QTabWidget
 from voxgo.i18n import (
     UI_LANGUAGE_OPTIONS, normalize_ui_language, ui_text, localize_text, set_qt_ui_language,
 )
@@ -36,6 +37,36 @@ class UiFiveLanguageTests(unittest.TestCase):
     def tearDown(self):
         set_qt_ui_language('zh-CN')
         self.qt.processEvents()
+
+    def test_gpu_and_auto_profile_apply_on_selection_only(self):
+        for language, _ in UI_LANGUAGE_OPTIONS:
+            with self.subTest(language=language), patch('voxgo.runtime.cuda_runtime.cuda_device_available', return_value=True):
+                d = SettingsDialog(OverlayConfig(), HotkeyConfig(), app_config=RuntimeConfig(language=language))
+                fast = d.latency_mode_combo.findData("fast")
+                threads = d.cpu_threads_spin
+                for choice in ("cuda", "auto"):
+                    threads.setValue(4)
+                    d.whisper_device_combo.setCurrentIndex(d.whisper_device_combo.findData(choice))
+                    self.assertEqual(d.latency_mode_combo.currentData(), "balanced")
+                    self.assertFalse(d.latency_mode_combo.model().item(fast).isEnabled())
+                    self.assertFalse(threads.isEnabled())
+                    self.assertTrue(d.device_hint.text())
+                    d.latency_mode_combo.setCurrentIndex(d.latency_mode_combo.findData("accurate"))
+                    d._fill_latency_modes()
+                    self.assertEqual(d.latency_mode_combo.currentData(), "accurate")
+                    self.assertFalse(threads.isEnabled())
+                    d.whisper_device_combo.setCurrentIndex(d.whisper_device_combo.findData("cpu"))
+                    self.assertTrue(threads.isEnabled())
+                    self.assertEqual(threads.value(), 2)
+                    self.assertEqual(d.latency_mode_combo.currentData(), "fast")
+                    self.assertTrue(d.latency_mode_combo.model().item(fast).isEnabled())
+                with patch('voxgo.runtime.cuda_runtime.cuda_device_available', return_value=False):
+                    d.whisper_device_combo.setCurrentIndex(d.whisper_device_combo.findData("auto"))
+                    threads.setValue(3)
+                    d._fill_latency_modes()
+                    self.assertTrue(threads.isEnabled())
+                    self.assertEqual((d.whisper_config.device, d.whisper_config.cpu_threads), ("auto", 3))
+                d.close()
 
     def test_language_codes_autonyms_and_legacy_settings_roundtrip(self):
         self.assertEqual([c for c,_ in UI_LANGUAGE_OPTIONS],['zh-CN','en-US',*NEW])
@@ -108,6 +139,31 @@ class UiFiveLanguageTests(unittest.TestCase):
             self.assertFalse(error.copyable)
             self.assertIn('翻译不完整',error.translated)  # presentation only
             overlay.close()
+
+    def test_language_selector_and_translation_choices_are_clear_in_every_locale(self):
+        wizard = FirstRunWizard(None, TranslationConfig(source_lang='en', target_lang='zh'))
+        self.addCleanup(wizard.close)
+        wizard.show()
+        languages = {
+            'zh-CN': ('中文', '英语', '日语', '韩语', '俄语'),
+            'en-US': ('Chinese', 'English', 'Japanese', 'Korean', 'Russian'),
+            'ja-JP': ('中国語', '英語', '日本語', '韓国語', 'ロシア語'),
+            'ko-KR': ('중국어', '영어', '일본어', '한국어', '러시아어'),
+            'ru-RU': ('китайский', 'английский', 'японский', 'корейский', 'русский'),
+        }
+        for code, names in languages.items():
+            with self.subTest(locale=code):
+                wizard.wizard_language_combo.setCurrentIndex(wizard.wizard_language_combo.findData(code))
+                self.assertEqual(wizard.wizard_language_label.text(), 'Language')
+                self.assertTrue(wizard.offline_start.isVisible() and wizard.online_start.isVisible())
+                for i, name in enumerate(names):
+                    self.assertEqual(name.casefold() in wizard.offline_start.text().casefold(), i < 2)
+                    self.assertIn(name.casefold(), wizard.online_start.text().casefold())
+
+                dialog = SettingsDialog(OverlayConfig(), HotkeyConfig(), app_config=RuntimeConfig(language=code))
+                labels = [form.labelForField(dialog.ui_language_combo) for form in dialog.findChildren(QFormLayout)]
+                self.assertEqual([label.text() for label in labels if label is not None], ['Language'])
+                dialog.close()
 
     def test_settings_and_wizard_show_five_languages_without_consent_or_route_changes(self):
         for language in NEW:

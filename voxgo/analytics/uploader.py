@@ -33,7 +33,11 @@ class HTTPTransport:
         self.api_root = api_root.rstrip('/')
 
     def __call__(self, method, path, payload=None):
-        if path not in ('/v1/config', '/v1/config?language_usage=1', '/v1/telemetry/sync', '/v1/telemetry/basic'):
+        endpoint, _, query = path.partition('?')
+        flags = query.split('&') if query else []
+        supported = {'language_usage=1', 'subtitle_modes=1', 'first_run_funnel=1', 'asr_devices=1'}
+        if not (endpoint == '/v1/config' and set(flags) <= supported and len(set(flags)) == len(flags)
+                or path in ('/v1/telemetry/sync', '/v1/telemetry/basic')):
             raise ValueError('invalid API path')
         body = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode() if payload else None
         request = urllib.request.Request(self.api_root + path, data=body, method=method,
@@ -157,7 +161,16 @@ class RemoteUploader:
                 try:
                     stage = 'config_request'
                     wants_language_usage = language_usage_allowed(self.consent_getter())
-                    config_path = '/v1/config?language_usage=1' if wants_language_usage else '/v1/config'
+                    capabilities = []
+                    if wants_language_usage:
+                        capabilities.append('language_usage=1')
+                    if any('subtitle_totals' in entry for entry in state['days'].values()):
+                        capabilities.append('subtitle_modes=1')
+                        if any(entry.get('first_run_setup_saved') for entry in state['days'].values()):
+                            capabilities.append('first_run_funnel=1')
+                    if any('asr_devices' in entry for entry in state['days'].values()):
+                        capabilities.append('asr_devices=1')
+                    config_path = '/v1/config' + ('?' + '&'.join(capabilities) if capabilities else '')
                     self.debug.update(last_attempt=self.clock(), last_result='config_request',
                         config_attempt_at=self.clock(), config_request_url=(
                             self.transport.api_root + config_path if isinstance(self.transport, HTTPTransport) else None),
@@ -181,6 +194,9 @@ class RemoteUploader:
                     enabled, rate, interval = parse_config(data)
                     store.language_usage = (language_usage_allowed(self.consent_getter())
                         and type(data.get('language_usage_schema')) is int and data['language_usage_schema'] == 1)
+                    store.subtitle_modes = type(data.get('subtitle_modes_schema')) is int and data['subtitle_modes_schema'] == 1
+                    store.first_run_funnel = type(data.get('first_run_funnel_schema')) is int and data['first_run_funnel_schema'] == 1
+                    store.asr_devices = type(data.get('asr_devices_schema')) is int and data['asr_devices_schema'] == 1
                     self.debug.update(config_enabled=enabled, config_effective_enabled=enabled, last_result='config_valid')
                 except Exception as error:
                     self._defer_retry(store)

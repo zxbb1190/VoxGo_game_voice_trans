@@ -1,4 +1,3 @@
-import os
 import queue
 import re
 import threading
@@ -20,6 +19,7 @@ from voxgo.audio.capture import (
     normalize_latency_mode,
 )
 from voxgo.asr.whisper_engine import normalize_transcript_for_repeat, should_drop_transcription_result
+from voxgo.config.models import normalize_cpu_threads
 from voxgo.languages import normalize_language_code
 from voxgo.runtime.priority import apply_game_friendly_thread_priority
 from voxgo.runtime.events import TranscriptReady
@@ -963,6 +963,7 @@ class SpeechPipeline:
         trace.latency_mode = segment.latency_mode or getattr(config.audio, "diagnostics_latency_mode", "") or mode_policy.mode
         trace.candidate_labels = tuple(item.candidate_labels or ("candidate",))
         trace.segment_voice_seconds = max(0.0, float(getattr(segment, "voice_duration_seconds", 0.0) or 0.0))
+        trace.voice_end_monotonic = segment.voice_end_monotonic
         trace.segment_total_seconds = max(0.0, float(getattr(segment, "duration_seconds", 0.0) or 0.0))
         trace.whisper_model_size = _trace_whisper_model_size(whisper)
         trace.whisper_device = str(getattr(whisper, "device", "") or "")
@@ -1735,6 +1736,7 @@ def merge_speech_segments(left: SpeechSegment, right: SpeechSegment, reason: str
         energy_threshold_dbfs=gate,
         noise_floor_dbfs=noise_floor,
         reason=f"{reason}:{getattr(left, 'reason', '')}+{getattr(right, 'reason', '')}",
+        voice_end_monotonic=right.voice_end_monotonic,
         vad_voice_blocks=vad_voice_blocks,
         energy_voice_blocks=energy_voice_blocks,
         vad_confidence=vad_voice_blocks / max(1, block_count),
@@ -1772,19 +1774,4 @@ def _trace_whisper_model_size(whisper) -> str:
 
 
 def _trace_cpu_threads(whisper) -> int:
-    if not whisper:
-        return 0
-    if not bool(getattr(whisper, "auto_cpu_threads", True)):
-        try:
-            return max(1, min(8, int(getattr(whisper, "cpu_threads", 2) or 2)))
-        except Exception:
-            return 2
-
-    logical_cpus = os.cpu_count() or 4
-    if logical_cpus >= 16:
-        return 6
-    if logical_cpus >= 8:
-        return 4
-    if logical_cpus >= 4:
-        return 3
-    return 2
+    return normalize_cpu_threads(getattr(whisper, "cpu_threads", None)) if whisper else 0

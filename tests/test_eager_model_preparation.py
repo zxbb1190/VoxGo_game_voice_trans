@@ -217,6 +217,18 @@ class EagerModelPreparationTests(unittest.TestCase):
         self.assertEqual(calls, ['small'])
         self.assertEqual(stopped, [True])
 
+    def test_thread_change_reloads_cpu_model_and_preserves_loaded_cuda_model(self):
+        for device in ("cpu", "cuda"):
+            with self.subTest(device=device):
+                r = self.recognizer()
+                r._runtime_device = device
+                r.request_config(replace(r.config, cpu_threads=4))
+                with patch.object(r, "cleanup") as cleanup:
+                    self.assertTrue(r._apply_pending_config())
+                    self.assertEqual(cleanup.call_count, int(device == "cpu"))
+                self.assertEqual(r._model_runtime_options("cpu")["cpu_threads"], 4)
+                self.assertNotIn("cpu_threads", r._model_runtime_options("cuda"))
+
     def test_unchanged_native_settings_do_not_reload_model(self):
         applied = threading.Event()
         r = self.recognizer()
