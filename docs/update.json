@@ -1,41 +1,35 @@
 {
-  "latest": "0.6.1",
+  "latest": "0.6.2",
   "channel": "stable",
-  "title": "VoxGo v0.6.1",
+  "title": "VoxGo v0.6.2",
   "notes": [
-    "Cinema subtitles show the translation above a smaller original line. Press Ctrl+Alt+M to switch.",
-    "Choose a game or app to see subtitles only for its audio.",
-    "Missing subtitles? Open Settings → Help & Feedback and run Automatic diagnostics.",
-    "Using 0.6.0 Lite? Download Lite from the website to avoid downloading the larger Full edition.",
+    "Added automatic incremental updates. Future small updates download only the changed files.",
+    "Significantly improved speech recognition speed.",
     "Fixed known issues."
   ],
-  "release_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/tag/v0.6.1",
-  "download_lite_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.1/VoxGo-v0.6.1-lite.zip",
-  "download_full_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.1/VoxGo-v0.6.1-full.zip",
-  "download_full_cuda_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.1/VoxGo-v0.6.1-full-cuda.zip",
-  "cuda_runtime_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.1/VoxGo-v0.6.1-cuda-runtime.zip",
-  "sha256_lite": "449a975720e2d675287259074a69832f534a8d2237068ee297f02beaead81541",
-  "sha256_full": "23cbfe6cc48078dbd9b8ccc8bead15c86cda94f245314638344a0fed60f93fba",
-  "sha256_full_cuda": "2c4f75d82425dd81794993000f3de6f1518953bffab5b198eccd5c8f9f4474ec",
-  "sha256_cuda_runtime": "bce73acaf7dc76c6a140dac955def51a2ab86ab4bcbdb645d7463a4cbc123a0d",
+  "release_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/tag/v0.6.2",
+  "download_lite_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.2/VoxGo-v0.6.2-lite.zip",
+  "download_full_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.2/VoxGo-v0.6.2-full.zip",
+  "download_full_cuda_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.2/VoxGo-v0.6.2-full-cuda.zip",
+  "cuda_runtime_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.2/VoxGo-v0.6.2-cuda-runtime.zip",
+  "sha256_lite": "b2fb754ebaf0b2d04a2f78c4486381d74fda32e7be73f83dd4968bd6d58fdebf",
+  "sha256_full": "d81f73d0f47cac5f0e486641c6f9f8f8ba6bcc5f77e354fcf34b6c5f36a322cc",
+  "sha256_full_cuda": "b8c3f5b00bbef364ac9c6537251eb0763ddfdcf22fdf189cc47c4fa674e5fa3f",
+  "sha256_cuda_runtime": "7abb115009887645865293a78f2e07bf357b9de964cb0090a7ef727acc8b00fa",
   "mandatory": false,
   "notes_en": [
-    "Cinema subtitles show the translation above a smaller original line. Press Ctrl+Alt+M to switch.",
-    "Choose a game or app to see subtitles only for its audio.",
-    "Missing subtitles? Open Settings → Help & Feedback and run Automatic diagnostics.",
-    "Using 0.6.0 Lite? Download Lite from the website to avoid downloading the larger Full edition.",
+    "Added automatic incremental updates. Future small updates download only the changed files.",
+    "Significantly improved speech recognition speed.",
     "Fixed known issues."
   ],
   "notes_zh": [
-    "现在可以看电影字幕了：译文在上，原文小字在下。按 Ctrl+Alt+M 即可切换。",
-    "可以只翻译选中的游戏或应用，让字幕只显示你想听的内容。",
-    "没有字幕时，在「设置 → 帮助与反馈」点「自动检测」即可查找原因。",
-    "使用 0.6.0 Lite？请到官网下载新版 Lite，避免下载较大的完整包。",
+    "支持自动增量更新，后续小更新无需重新下载完整包。",
+    "极大提升语音识别速度。",
     "修复已知问题。"
   ],
   "gitcode_lite": {
-    "version": "0.6.1",
-    "url": "https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.6.1/VoxGo-v0.6.1-lite.zip",
-    "sha256": "449a975720e2d675287259074a69832f534a8d2237068ee297f02beaead81541"
+    "version": "0.6.2",
+    "url": "https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.6.2/VoxGo-v0.6.2-lite.zip",
+    "sha256": "b2fb754ebaf0b2d04a2f78c4486381d74fda32e7be73f83dd4968bd6d58fdebf"
   }
 }
