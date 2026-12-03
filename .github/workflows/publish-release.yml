@@ -85,6 +85,12 @@ jobs:
           .\.venv-win\Scripts\python.exe scripts/release_metadata.py notes --version "$env:APP_VERSION" --packages release --output release-notes.md --github-env "$env:GITHUB_ENV"
           if ($LASTEXITCODE -ne 0) { throw "Release notes or artifact hashing failed" }
 
+      - name: Archive patch build inputs
+        shell: pwsh
+        run: |
+          .\.venv-win\Scripts\python.exe scripts/patch_base_archive.py store --version "$env:APP_VERSION" --directory release
+          if ($LASTEXITCODE) { throw "Patch build inputs could not be archived" }
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -96,9 +102,6 @@ jobs:
             release/VoxGo-v${{ env.APP_VERSION }}-full.zip
             release/VoxGo-v${{ env.APP_VERSION }}-full-cuda.zip
             release/VoxGo-v${{ env.APP_VERSION }}-cuda-runtime.zip
-            release/*-r0.inventory.json
-            release/patch-python.txt
-            release/patch-requirements.txt
           fail_on_unmatched_files: true
           make_latest: true
           overwrite_files: true

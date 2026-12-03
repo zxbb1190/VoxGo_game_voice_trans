@@ -22,7 +22,9 @@
 
 正式基础版工作流读取 GitHub Actions **Variable** `VOXGO_PATCH_PUBLIC_KEY`。补丁工作流的签名步骤读取 **Secret** `VOXGO_PATCH_SIGNING_KEY`。两者分别是同一 Ed25519 密钥对的 32 字节原始公钥和 32 字节私钥种子的标准 Base64 编码。使用发布方保管的密钥，备份私钥。测试用临时密钥仅用于本地验收。更换信任公钥时发布新基础版。
 
-本地构建时，通过进程环境变量传入公钥，照常运行 `scripts/build_portable.ps1`。带公钥的完整包以根目录的 `VoxGo.exe` 为唯一启动入口。主程序位于 `_internal/VoxGoApp.exe`，启动器使用独立的 `_updater` 和根目录的 `patch-base.json`。本地不提供公钥时仍可构建传统预览包。基础版 Release 同时保存三个版本类型的 r0 文件清单、Python 精确版本和依赖锁定文件，后续修订从这些附件恢复构建环境。
+本地构建时，通过进程环境变量传入公钥，照常运行 `scripts/build_portable.ps1`。带公钥的完整包以根目录的 `VoxGo.exe` 为唯一启动入口。主程序位于 `_internal/VoxGoApp.exe`，启动器使用独立的 `_updater` 和根目录的 `patch-base.json`。本地不提供公钥时仍可构建传统预览包。
+
+基础版 Release 向用户提供四个 ZIP。发布工作流先将三个版本类型的 r0 文件清单、Python 版本和依赖锁定文件归档到专用 Git 标签 `patch-base-v<基础版本>`，再上传安装包。补丁工作流按基础版本从该标签还原五个文件。重复发布时归档内容必须逐字节一致。
 
 ### 发布一个修复
 

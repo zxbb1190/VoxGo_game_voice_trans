@@ -33,8 +33,8 @@ jobs:
         run: |
           if ($env:BASE -notmatch '^\d+\.\d+\.\d+$' -or $env:REVISION -notmatch '^[1-9]\d{0,5}$') { throw "Invalid release identity" }
           $dir = New-Item -ItemType Directory build/patch-inputs -Force
-          gh release download "v$env:BASE" -D $dir -p 'patch-python.txt' -p 'patch-requirements.txt' -p '*-r0.inventory.json'
-          if ($LASTEXITCODE) { throw "Transition base assets missing" }
+          python scripts/patch_base_archive.py restore --version "$env:BASE" --directory $dir
+          if ($LASTEXITCODE) { throw "Could not restore the archived base build inputs" }
           for ($i=1; $i -lt [int]$env:REVISION; $i++) {
             gh release download "patch-v$env:BASE-r$i" -D $dir -p "*-r$i.inventory.json"
             if ($LASTEXITCODE) { throw "Missing revision $i" }
