@@ -120,6 +120,9 @@ class ReleaseMetadataTests(unittest.TestCase):
                 path.write_text(page[:start] + '\n' + changelog.home_block([release], locale) + '\n' + page[end:], 'utf-8')
             website.build(root=root)
             self.assertEqual(website.build(root=root, check=True), [])
+            for relative in website.HOME_PATHS.values():
+                page = (root / 'docs' / relative.strip('/') / 'index.html').read_text('utf-8')
+                self.assertIn(f'id="hero-version">VOXGO {published.latest}</span>', page)
             for locale in website.GENERATED:
                 page = (root / f'docs/{locale}/index.html').read_text('utf-8')
                 self.assertIn('gitcode.com/zxbb1190/VoxGo/releases/download/v0.6.0/', page)

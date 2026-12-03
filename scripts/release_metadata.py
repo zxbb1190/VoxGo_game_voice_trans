@@ -86,6 +86,10 @@ def sync_site(root, version, release, hashes, mirror_verified=False):
     for relative in ('docs/index.html', 'docs/en/index.html'):
         path = root / relative
         page = path.read_text('utf-8')
+        page, count = re.subn(r'(<span\b[^>]*\bid="hero-version"[^>]*>)[^<]*(</span>)',
+                              rf'\g<1>VOXGO {version}\g<2>', page)
+        if count != 1:
+            raise ValueError(f'Expected one hero version badge in {relative}, found {count}')
         mirrors = re.findall(r'https://gitcode\.com/[^"<> ]+', page)
         saved = list(dict.fromkeys(mirrors))
         for index, url in enumerate(saved):
