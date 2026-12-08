@@ -88,12 +88,67 @@ class RevisionTests(unittest.TestCase):
                 self.assertEqual((self.app / '.models/keep.bin').read_bytes(), b'user model')
                 self.assertEqual((self.app / 'user_settings.json').read_bytes(), b'{"custom":1}')
 
+    def test_versioned_release_uses_signed_product_and_retains_full_fallback(self):
+        from voxgo.update import patch_client
+        from voxgo.update.checker import UpdateInfo
+
+        self.stage(self.first)
+        patch_install.launch_updated(self.app, lambda _: Mock())
+        (self.target / APP).write_bytes(b'0.6.3')
+        upgrade, rev2 = build(self.target, [self.base, self.rev1], 2, self.key, self.out, '0.6.3')
+
+        def local(url, digest, destination, **kwargs):
+            self.assertIn('/releases/download/v0.6.3/', url)
+            shutil.copyfile(self.out / (digest + '.zip'), destination)
+
+        settings = UpdateSettings()
+        config = SimpleNamespace(update=settings)
+        runtime = UpdateRuntime('0.6.2', lambda: config, lambda _: None, Mock(), Mock())
+        available = UpdateCheckResult('available', update=UpdateInfo(latest='0.6.3'))
+        overlay = Mock()
+        with patch.object(patch_client, '_patch_root', return_value=self.app), \
+                patch.object(patch_client, 'fetch_index', return_value=upgrade) as fetch, \
+                patch.object(patch_client, 'stage', wraps=lambda *a, **kw: stage(*a, download=local, **kw)), \
+                patch('voxgo.update.runtime.check_for_update', return_value=available):
+            runtime._run(settings, True, overlay, lambda: False)
+            self.assertEqual(overlay.handle_update_check_result.call_args.args[0].status, 'patch_ready')
+            fetch.assert_called_with('0.6.2', 'lite', '0.6.3')
+            patch_install.launch_updated(self.app, lambda _: Mock())
+            self.assertEqual(installed(self.app)['files'], rev2['files'])
+            self.assertEqual(patch_client.displayed_version('0.6.3'), '0.6.3')
+            fetch.reset_mock()
+            self.assertIsNone(patch_client.check_patch('0.6.3', settings, lambda: False))
+            fetch.assert_not_called()
+            fetch.return_value = None
+            runtime._run(settings, True, overlay, lambda: False)
+            self.assertIs(overlay.handle_update_check_result.call_args.args[0], available)
+
+    def test_product_release_prepares_download_assets_and_hides_incompatible_routes(self):
+        from scripts.product_release_routes import prepare_edition
+
+        history = self.out / 'history'
+        history.mkdir()
+        for number, source in enumerate((self.base, self.rev1)):
+            (history / f'lite-r{number}.inventory.json').write_bytes(encoded(source))
+        (self.target / APP).write_bytes(b'new public version')
+        full_zip = self.out / 'full.zip'
+        full_zip.write_bytes(bytes(8192))
+        self.assertTrue(prepare_edition(self.target, full_zip, history, [self.base, self.rev1],
+                                        self.key, self.out, '0.6.3'))
+        index = json.loads((self.out / 'indices/0.6.2/to-0.6.3/lite.json').read_bytes())
+        self.assertTrue((self.out / 'assets' / (verify_route(index, self.base, 1)[1]['sha256'] + '.zip')).is_file())
+        self.assertTrue((self.out / 'assets/patch-0.6.2-lite-r2.inventory.json').is_file())
+        (self.target / '_internal/config.json').write_text('{}')
+        self.assertFalse(prepare_edition(self.target, full_zip, history, [self.base, self.rev1],
+                                         self.key, self.out, '0.6.4'))
+        self.assertFalse((self.out / 'indices/0.6.2/to-0.6.4').exists())
+
     def test_manual_check_stages_on_worker_and_does_not_restart_app(self):
         from voxgo.update import patch_client
         config = SimpleNamespace(update=UpdateSettings())
         overlay = Mock()
         runtime = UpdateRuntime('0.6.2', lambda: config, lambda c: None, Mock(), Mock())
-        def use_release_blob(root, index, cancelled):
+        def use_release_blob(root, index, cancelled, product_version=None):
             self.assertNotEqual(threading.current_thread(), threading.main_thread())
             return self.stage(index)
         with patch('sys.frozen', True, create=True), patch('sys.executable', str(self.app / APP)), \

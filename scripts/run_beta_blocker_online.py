@@ -68,8 +68,8 @@ class BlockerClient(MeasuredClient):
                 messages = payload.get("messages") or []
                 if (not case or context.get("source") != case["source"]
                         or context.get("target") != case["target"] or context.get("input") != case["input"]
-                        or payload.get("model") != MODEL or payload.get("max_tokens") != 80
-                        or payload.get("temperature") != 0 or payload.get("stream") is not False
+                        or payload.get("model") != MODEL or payload.get("max_completion_tokens") != 80
+                        or "temperature" in payload or "max_tokens" in payload or payload.get("stream") is not False
                         or len(messages) != 2
                         or messages[0] != {"role": "system", "content": translation_system_prompt(case["source"], case["target"])}
                         or f"<source_text>{case['input']}</source_text>" not in messages[-1].get("content", "")

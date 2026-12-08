@@ -9,10 +9,10 @@ def telemetry_title(english=False):
 def telemetry_summary(english=False):
     if english:
         return ('Basic statistics are always enabled to count daily active installations, using a daily identifier that is not linked across days. '
-                'Optional Full statistics include classic and cinema subtitle counts and whether recognition ran on CPU or GPU. You can turn Full off at any time. '
+                'Optional Full statistics include classic and cinema subtitle counts, CPU or GPU recognition, and whether English-only mode was enabled and used. You can turn Full off at any time. '
                 'Neither includes audio, recognized text or translations.')
     return ('基础统计始终启用，用于统计每日活跃安装数，使用不跨日关联的每日标识。'
-            '可选的详细统计包含经典浮窗和电影字幕各自显示的译文条数，以及实际用于识别的设备类型（CPU 或 GPU），你可以随时关闭。均不包含语音、识别或翻译内容。')
+            '可选的详细统计包含经典浮窗和电影字幕的译文条数、实际识别设备（CPU 或 GPU），以及是否开启纯英文环境、是否用英文专用模型完成识别。你可以随时关闭。均不包含语音、识别或翻译内容。')
 
 
 def normalize_consent(value):

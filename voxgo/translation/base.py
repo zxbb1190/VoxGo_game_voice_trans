@@ -32,6 +32,9 @@ class TranslationConfig:
     language_gate_short_text_chars: int = 6
     enable_local_phrase_cache: bool = True
     local_phrase_cache: dict = None
+    proxy_mode: str = "system"
+    proxy_host: str = "127.0.0.1"
+    proxy_port: int = 7890
 
 
 @dataclass

@@ -95,6 +95,8 @@ class VoxGoApp:
         self._setup_logging()
         apply_game_friendly_process_priority()
         self.config = self._load_config(config_path)
+        from voxgo.network import configure_proxy
+        configure_proxy(self.config.translation)
         self._benchmark_audio = benchmark_audio
         self._benchmark_game_mode = bool(benchmark_game_mode)
         self._benchmark_profile = self._normalize_benchmark_profile(benchmark_profile)
@@ -338,6 +340,9 @@ class VoxGoApp:
             provider=getattr(base, "provider", TranslationConfig.provider),
             api_key=getattr(base, "api_key", TranslationConfig.api_key),
             model=getattr(base, "model", TranslationConfig.model),
+            proxy_mode=getattr(base, "proxy_mode", TranslationConfig.proxy_mode),
+            proxy_host=getattr(base, "proxy_host", TranslationConfig.proxy_host),
+            proxy_port=getattr(base, "proxy_port", TranslationConfig.proxy_port),
             endpoint=getattr(base, "endpoint", TranslationConfig.endpoint),
             max_tokens=getattr(base, "max_tokens", TranslationConfig.max_tokens),
             temperature=getattr(base, "temperature", TranslationConfig.temperature),
@@ -1093,6 +1098,8 @@ class VoxGoApp:
             return
 
     def _start_backend_after_setup(self):
+        from voxgo.network import configure_proxy
+        configure_proxy(self.config.translation)
         self._setup_attempted = True
         self._sync_language_flow()
         self._sync_whisper_vad_limit()
@@ -1379,6 +1386,7 @@ class VoxGoApp:
                 self._notify_model_download_progress,
                 self._notify_recognition_device_fallback,
                 inference_device_callback=lambda device: self._analytics_call("record_asr_device", device),
+                english_fast_path_used=lambda: self._analytics_call("record_english_fast_path", True, True),
             )
             if getattr(self, '_reset_whisper_cache', False):
                 self._reset_whisper_cache = False
@@ -1596,7 +1604,8 @@ class VoxGoApp:
             logger.debug('Basic telemetry startup failed')
         try:
             from voxgo.analytics.client import AuthorizedAnalytics
-            self._analytics = AuthorizedAnalytics(self._runtime_dir(), APP_VERSION, lambda: self.config.app)
+            self._analytics = AuthorizedAnalytics(self._runtime_dir(), APP_VERSION, lambda: self.config.app,
+                english_setting=lambda: self.config.whisper.pure_english_environment)
             self._translation.analytics = self._analytics
         except Exception:
             self._analytics = None

@@ -39,12 +39,20 @@ def valid_asr_devices(value):
     return value in ([], ["cpu"], ["cuda"], ["cpu", "cuda"])
 
 
+def valid_english_fast_path(value):
+    return (isinstance(value, dict) and value.keys() == {"enabled", "used"}
+            and all(type(flag) is bool for flag in value.values())
+            and (not value["used"] or value["enabled"]))
+
+
 class DailyMetrics:
     def __init__(self, store, app_version, package_type='unknown', environment=None,
-                 language_usage_allowed=None, subtitle_modes=False, first_setup_day=None, asr_devices=False):
+                 language_usage_allowed=None, subtitle_modes=False, first_setup_day=None, asr_devices=False,
+                 english_setting=None):
         self.store = store
         self.subtitle_modes = subtitle_modes
         self.asr_devices = asr_devices
+        self.english_setting = english_setting
         self.first_setup_day = first_setup_day
         self.language_usage_allowed = language_usage_allowed
         self.app_version = app_version
@@ -75,6 +83,12 @@ class DailyMetrics:
         if self.asr_devices:
             devices = data.get('asr_devices') if valid else None
             snapshot['asr_devices'] = devices.copy() if valid_asr_devices(devices) else []
+        if self.english_setting is not None:
+            english = data.get('english_fast_path') if valid else None
+            if valid_english_fast_path(english):
+                snapshot['english_fast_path'] = english.copy()
+            if day == self.store.today().isoformat():
+                self._mark_english(snapshot, self.english_setting(), False)
         if valid and 'language_usage' in data:
             try:
                 from .language_usage import validate_totals
@@ -126,6 +140,21 @@ class DailyMetrics:
             snapshot = self._event_snapshot(inference_day)
             if snapshot is not None and device not in snapshot['asr_devices']:
                 snapshot['asr_devices'] = sorted([*snapshot['asr_devices'], device])
+
+    @staticmethod
+    def _mark_english(snapshot, enabled, used):
+        if type(enabled) is bool and type(used) is bool and (enabled or not used):
+            flags = snapshot.setdefault('english_fast_path', {'enabled': False, 'used': False})
+            flags['enabled'] |= enabled
+            flags['used'] |= used
+
+    def record_english_fast_path(self, enabled, used=False, event_day=None):
+        if self.english_setting is None:
+            return
+        with self._lock:
+            snapshot = self._event_snapshot(event_day)
+            if snapshot is not None:
+                self._mark_english(snapshot, enabled, used)
 
     def record_subtitle_presented(self, mode, presented_day=None):
         if not self.subtitle_modes or mode not in subtitle_usage.MODES:

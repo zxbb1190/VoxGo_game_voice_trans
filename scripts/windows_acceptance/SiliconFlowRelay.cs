@@ -142,16 +142,21 @@ namespace VoxGoAcceptance {
         private static bool ValidPayload(byte[] body) {
             try {
                 var value = Json().DeserializeObject(new UTF8Encoding(false, true).GetString(body)) as Dictionary<string, object>;
-                if (value == null || value.Count != 5) return false;
-                foreach (var key in new string[] {"model", "messages", "max_tokens", "temperature", "stream"})
+                if (value == null) return false;
+                bool modern = value.ContainsKey("max_completion_tokens");
+                string limit = modern ? "max_completion_tokens" : "max_tokens";
+                if (value.Count != (modern ? 4 : 5)) return false;
+                foreach (var key in new string[] {"model", "messages", limit, "stream"})
                     if (!value.ContainsKey(key)) return false;
                 if (!Object.Equals(value["model"], Model) || !Object.Equals(value["stream"], false)) return false;
-                if (!(value["max_tokens"] is int) || (int)value["max_tokens"] < 1 || (int)value["max_tokens"] > 4096)
+                if (!(value[limit] is int) || (int)value[limit] < 1 || (int)value[limit] > 4096)
                     return false;
-                object temperature = value["temperature"];
-                if (!(temperature is int || temperature is decimal || temperature is double)) return false;
-                double number = Convert.ToDouble(temperature);
-                if (Double.IsNaN(number) || Double.IsInfinity(number) || number < 0 || number > 2) return false;
+                if (!modern) {
+                    object temperature = value["temperature"];
+                    if (!(temperature is int || temperature is decimal || temperature is double)) return false;
+                    double number = Convert.ToDouble(temperature);
+                    if (Double.IsNaN(number) || Double.IsInfinity(number) || number < 0 || number > 2) return false;
+                }
                 var messages = value["messages"] as object[];
                 if (messages == null || messages.Length < 2 || messages.Length > 32) return false;
                 foreach (object entry in messages) {

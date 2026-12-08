@@ -1,4 +1,6 @@
 """Stage a signed patch while VoxGo is running; installation belongs to the launcher."""
+import base64
+import json
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -6,13 +8,14 @@ import sys
 import tempfile
 import time
 import urllib.error
+from voxgo import network
 import urllib.request
 
 from voxgo.runtime.paths import packaged_root
 from voxgo.update.checker import UpdateCheckResult
 from voxgo.update.installer import download_package
 from voxgo.update.patches import (
-    APP, MAX_INDEX, METADATA, WORK, atomic_write, encoded, identity, load_json,
+    APP, MAX_INDEX, METADATA, WORK, atomic_write, digest_bytes, encoded, identity, load_json,
     safe_path, verify_route,
 )
 
@@ -35,7 +38,7 @@ def displayed_version(version):
     if root is not None:
         try:
             rev = int(os.environ.get('VOXGO_TRIAL_REVISION') or installed(root)['revision'])
-            if rev:
+            if rev and load_json(root / METADATA)['base'] == version:
                 return f'{version} r{rev}'
         except (OSError, ValueError, KeyError):
             pass
@@ -71,10 +74,12 @@ def acknowledge_startup():
         atomic_write(safe_path(root, WORK + '/ready-' + token), b'ready')
 
 
-def fetch_index(base, edition):
-    url = f'https://voxgo.cn/patches/{base}/{edition}.json'
+def fetch_index(base, edition, product_version=None):
+    # Keep the original path exclusively for same-base r0 clients.
+    folder = f'{base}/to-{product_version}' if product_version else base
+    url = f'https://voxgo.cn/patches/{folder}/{edition}.json'
     try:
-        with urllib.request.urlopen(url, timeout=8) as response:
+        with network.urlopen(url, timeout=8) as response:
             data = response.read(MAX_INDEX + 1)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
@@ -86,13 +91,17 @@ def fetch_index(base, edition):
     return json.loads(data)
 
 
-def stage(root, index, download=download_package, cancelled=lambda: False):
+def stage(root, index, download=download_package, cancelled=lambda: False, product_version=None):
     base = load_json(root / METADATA)
     current = installed(root)['revision']
     selected = verify_route(index, base, current)
     if not selected:
         return None
     target, route, _ = selected
+    signed = json.loads(base64.b64decode(index['payload']))
+    if signed.get('product_version') != product_version:
+        raise ValueError('Signed patch targets another product version')
+    tag = f'v{product_version}' if product_version else f"patch-v{base['base']}-r{target}"
     work = safe_path(root, WORK)
     work.mkdir(exist_ok=True)
     rejected = safe_path(work, 'rejected')
@@ -106,7 +115,7 @@ def stage(root, index, download=download_package, cancelled=lambda: False):
             candidate = Path(temporary) / 'pending'
             candidate.mkdir()
             url = ('https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/'
-                   f"patch-v{base['base']}-r{target}/{route['sha256']}.zip")
+                   f"{tag}/{route['sha256']}.zip")
             class Cancellation:
                 is_set = staticmethod(cancelled)
             archive = candidate / 'payload.zip'
@@ -120,20 +129,36 @@ def stage(root, index, download=download_package, cancelled=lambda: False):
     return UpdateCheckResult('patch_ready')
 
 
-def check_patch(version, settings, cancelled):
+def check_patch(version, settings, cancelled, product_version=None):
     root = _patch_root()
     if root is None:
         return None
     base = load_json(root / METADATA)
     identity(version, base['edition'], 0)
-    if base['base'] != version or settings.channel not in ('stable', 'beta'):
+    if settings.channel not in ('stable', 'beta'):
         return None
-    index = fetch_index(version, base['edition'])
+    if product_version:
+        identity(product_version, base['edition'], 0)
+        index = fetch_index(base['base'], base['edition'], product_version)
+    elif base['base'] == version:
+        index = fetch_index(version, base['edition'])
+    else:
+        return None
     if not index or cancelled():
         return None
+    if product_version:
+        state = installed(root)
+        selected = verify_route(index, base, state['revision'])
+        if not selected:
+            return None
+        signed = json.loads(base64.b64decode(index['payload']))
+        if signed.get('product_version') != product_version:
+            raise ValueError('Unexpected product version')
+        if selected[1]['source_tree'] != digest_bytes(encoded(state['files'])):
+            return None
     if not settings.enabled:
         if verify_route(index, base, installed(root)['revision']):
             return UpdateCheckResult('patch_available')
         return None
-    return stage(root, index, cancelled=cancelled)
+    return stage(root, index, cancelled=cancelled, product_version=product_version)
 

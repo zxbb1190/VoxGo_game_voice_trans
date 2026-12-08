@@ -1,4 +1,9 @@
 import asyncio
+import json
+import re
+
+import aiohttp
+from voxgo.network import ProxySettings
 import time
 
 from loguru import logger
@@ -17,6 +22,26 @@ from .base import (
 from .prompt import translation_system_prompt
 from voxgo.languages import translation_direction_error
 from .failures import classify_api_failure
+
+
+# Shared by per-utterance provider instances. Cache only after a successful fallback.
+_legacy_limits = set()
+
+
+def _rejects_completion_limit(status, body):
+    if status not in (400, 422):
+        return False
+    try:
+        error = json.loads(body)["error"]
+    except (KeyError, ValueError, TypeError):
+        return False
+    if not isinstance(error, dict):
+        return False
+    message = str(error.get("message", "")).lower()
+    rejected = str(error.get("code", "")).lower() in {"unsupported_parameter", "unknown_parameter"}
+    if error.get("param") == "max_completion_tokens":
+        return rejected or any(word in message for word in ("not supported", "unsupported", "unrecognized", "unknown"))
+    return bool(re.search(r"(?:unknown|unsupported|unrecognized) (?:request )?(?:argument|parameter|field)[^a-z_]{1,8}max_completion_tokens\b", message))
 
 
 class OpenAICompatibleProvider(TranslatorProvider):
@@ -66,23 +91,31 @@ class OpenAICompatibleProvider(TranslatorProvider):
         if not is_placeholder_api_key(self.config.api_key):
             headers["Authorization"] = f"Bearer {self.config.api_key.strip()}"
 
-        payload = {
-            "model": self.config.model,
-            "messages": messages,
-            "max_tokens": self.config.max_tokens,
-            "temperature": self.config.temperature,
-            "stream": False,
-        }
+        endpoint = normalized_chat_endpoint(self.config.endpoint)
+        key = (endpoint, self.config.model)
+        limit = "max_tokens" if key in _legacy_limits else "max_completion_tokens"
+        payload = {"model": self.config.model, "messages": messages, "stream": False, limit: self.config.max_tokens}
         start_time = time.time()
 
         try:
-            async with session.post(
-                normalized_chat_endpoint(self.config.endpoint),
-                headers=headers,
-                json=payload,
-            ) as response:
-                if response.status == 200:
+            options = ProxySettings.from_config(self.config).request_options(endpoint)
+            for attempt in range(2):
+                async with session.post(endpoint, headers=headers, json=payload, **options) as response:
+                    if response.status != 200:
+                        status = response.status
+                        error_text = await response.text()
+                        if (attempt == 0 and limit == "max_completion_tokens"
+                                and _rejects_completion_limit(status, error_text)):
+                            payload = dict(payload)
+                            payload["max_tokens"] = payload.pop(limit)
+                            continue
+                        logger.error("翻译 API 错误: {}", status)
+                        detail = short_error_text(error_text)
+                        return TranslationResult(f"[翻译错误 {status}] {detail}", request.source_lang, request.target_lang,
+                                                 self.name, failure_reason=classify_api_failure(status=status))
                     data = await response.json()
+                    if attempt:
+                        _legacy_limits.add(key)
                     choice = data["choices"][0]
                     message = choice.get("message") or {}
                     translation = (message.get("content") or "").strip()
@@ -127,16 +160,9 @@ class OpenAICompatibleProvider(TranslatorProvider):
                         failure_reason='' if translation else 'empty_result',
                     )
 
-                error_text = await response.text()
-                logger.error(f"翻译 API 错误: {response.status} - {error_text}")
-                detail = short_error_text(error_text)
-                if detail:
-                    translated = f"[翻译错误 {response.status}] {detail}"
-                else:
-                    translated = f"[翻译错误 {response.status}] API 服务商返回错误"
-                return TranslationResult(translated, request.source_lang, request.target_lang, self.name,
-                                         failure_reason=classify_api_failure(status=response.status))
-
+        except (aiohttp.ClientProxyConnectionError, aiohttp.ClientHttpProxyError):
+            return TranslationResult("[翻译失败] 无法连接代理，请检查代理地址、端口和代理程序。",
+                                     request.source_lang, request.target_lang, self.name, failure_reason="network")
         except asyncio.TimeoutError:
             logger.error("翻译 API 超时")
             return TranslationResult(

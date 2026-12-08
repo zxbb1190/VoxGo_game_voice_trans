@@ -79,7 +79,7 @@ class BlockerPlanTests(unittest.TestCase):
                 self.assertEqual(rows[1]["raw_output"], "fixture-only PARTIAL")
                 self.assertFalse(rows[1]["ui"]["copyable"])
                 self.assertNotIn("PARTIAL", rows[1]["ui"]["translated"])
-                self.assertTrue(all(x["model"] == MODEL and x["max_tokens"] == 80 for x in requests))
+                self.assertTrue(all(x["model"] == MODEL and x["max_completion_tokens"] == 80 for x in requests))
                 self.assertEqual(result["automatic_retries"], 0)
                 return result
         finally:

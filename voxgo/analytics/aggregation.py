@@ -10,11 +10,23 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 import uuid
 
-from .daily_metrics import METRICS, LIMIT, valid_asr_devices
+from .daily_metrics import METRICS, LIMIT, valid_asr_devices, valid_english_fast_path
 from .language_usage import usage_map, usage_rows, validate_totals, MAX_COUNT
 from . import subtitle_usage
 
-PENDING_SLOTS = ('device_pending', 'first_run_pending', 'subtitle_pending', 'language_pending', 'pending')
+PENDING_SLOTS = ('english_pending', 'device_pending', 'first_run_pending', 'subtitle_pending', 'language_pending', 'pending')
+
+
+def pending_slot(payload):
+    if 'english_fast_path' in payload:
+        return 'english_pending'
+    if 'asr_devices' in payload:
+        return 'device_pending'
+    if 'first_run_setup_saved' in payload.get('metrics', {}):
+        return 'first_run_pending'
+    if 'cinema_subtitles_presented' in payload.get('metrics', {}):
+        return 'subtitle_pending'
+    return 'language_pending' if payload.get('schema_version') == 3 else 'pending'
 
 
 def utc_today():
@@ -79,6 +91,7 @@ class AggregateStore:
         self.subtitle_modes = subtitle_modes
         self.first_run_funnel = None
         self.asr_devices = None
+        self.english_fast_path = None
         from voxgo.package_info import package_type as current_package_type
         self.package_type = current_package_type() if package_type is None else package_type
 
@@ -134,18 +147,18 @@ class AggregateStore:
                     raise ValueError('invalid subtitle shard watermarks')
                 if not all(subtitle_usage.valid_counts(counts) for counts in seen.values()):
                     raise ValueError('invalid subtitle shard counts')
-            if 'asr_devices' in entry and not valid_asr_devices(entry['asr_devices']):
-                raise ValueError('invalid aggregate ASR devices')
-            device_pending = entry.get('device_pending')
-            if device_pending is not None:
-                if (not valid_asr_devices(device_pending.get('asr_devices'))
-                        or device_pending.get('install_id') != state['install_id']
-                        or device_pending.get('date') != day or device_pending.get('schema_version') not in (2, 3)
-                        or not 0 < device_pending['revision'] <= entry['revision']
-                        or self._snapshot_id(device_pending) != device_pending.get('snapshot_id')
-                        or (device_pending['revision'] == entry['revision']
-                            and device_pending['asr_devices'] != entry['asr_devices'])):
-                    raise ValueError('invalid pending ASR device snapshot')
+            for field, slot, validate in (('asr_devices', 'device_pending', valid_asr_devices),
+                                          ('english_fast_path', 'english_pending', valid_english_fast_path)):
+                if field in entry and not validate(entry[field]):
+                    raise ValueError(f'invalid aggregate {field}')
+                pending = entry.get(slot)
+                if pending is not None and (
+                        not validate(pending.get(field)) or pending.get('install_id') != state['install_id']
+                        or pending.get('date') != day or pending.get('schema_version') not in (2, 3)
+                        or not 0 < pending['revision'] <= entry['revision']
+                        or self._snapshot_id(pending) != pending.get('snapshot_id')
+                        or (pending['revision'] == entry['revision'] and pending[field] != entry[field])):
+                    raise ValueError(f'invalid pending {field} snapshot')
             extended = entry.get('first_run_pending') or entry.get('subtitle_pending')
             if extended is not None:
                 metrics = extended['metrics']
@@ -246,6 +259,10 @@ class AggregateStore:
         return 'asr_devices' in entry and (entry.get('device_payload_enabled', True)
                                            if self.asr_devices is None else self.asr_devices)
 
+    def _include_english(self, entry):
+        return 'english_fast_path' in entry and (entry.get('english_payload_enabled', True)
+                                                 if self.english_fast_path is None else self.english_fast_path)
+
     @staticmethod
     def _metrics(value):
         if not isinstance(value, dict) or set(value) - METRICS:
@@ -319,6 +336,13 @@ class AggregateStore:
                 if merged != entry.get('asr_devices'):
                     entry['asr_devices'] = merged
                     changed.add(path.stem)
+            english = shard.get('english_fast_path')
+            if valid_english_fast_path(english):
+                previous_flags = entry.get('english_fast_path', {})
+                flags = {key: observed or previous_flags.get(key, False) for key, observed in english.items()}
+                if flags != previous_flags:
+                    entry['english_fast_path'] = flags
+                    changed.add(path.stem)
             # Legacy executables can still read all coarse totals, shards and
             # outbox slots after a patch rollback. Missing counts mean unknown.
             presented = shard.get('subtitle_presentations')
@@ -377,6 +401,12 @@ class AggregateStore:
             include_subtitles = self._include_subtitles(entry)
             include_first_run = self._include_first_run(entry)
             include_devices = self._include_devices(entry)
+            include_english = self._include_english(entry)
+            if (include_english != entry.get('english_payload_enabled', False)
+                    or (include_english and entry.get('english_revision') != entry['revision'])):
+                changed.add(day)
+            if entry.get('english_pending') and entry['english_pending']['revision'] < entry['revision']:
+                entry['english_pending'] = None
             if (include_devices != entry.get('device_payload_enabled', False)
                     or (include_devices and entry.get('device_revision') != entry['revision'])):
                 changed.add(day)
@@ -421,11 +451,16 @@ class AggregateStore:
                 payload['asr_devices'] = entry['asr_devices'].copy()
                 entry['device_revision'] = entry['revision']
             entry['device_payload_enabled'] = include_devices
+            include_english = self._include_english(entry)
+            if include_english:
+                payload['english_fast_path'] = entry['english_fast_path'].copy()
+                entry['english_revision'] = entry['revision']
+            if 'english_fast_path' in entry:
+                entry['english_payload_enabled'] = include_english
             payload['snapshot_id'] = self._snapshot_id(payload)
             # Keep new payloads in their own slot so a rollback never posts an
             # unnegotiated field. Existing versions can still read coarse totals.
-            slot = ('device_pending' if include_devices else 'first_run_pending' if include_first_run else
-                    'subtitle_pending' if include_subtitles else 'language_pending' if enabled else 'pending')
+            slot = pending_slot(payload)
             for name in PENDING_SLOTS:
                 entry[name] = payload if name == slot else None
             if 'subtitle_totals' in entry:
@@ -440,13 +475,7 @@ class AggregateStore:
     def acknowledge(self, payload):
         state = self._load()
         entry = state['days'].get(payload.get('date'))
-        slot = 'language_pending' if payload.get('schema_version') == 3 else 'pending'
-        if 'cinema_subtitles_presented' in payload.get('metrics', {}):
-            slot = 'subtitle_pending'
-        if 'first_run_setup_saved' in payload.get('metrics', {}):
-            slot = 'first_run_pending'
-        if 'asr_devices' in payload:
-            slot = 'device_pending'
+        slot = pending_slot(payload)
         if entry is None or entry.get(slot) != payload:
             return False
         entry[slot] = None

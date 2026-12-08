@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from voxgo import network
 import urllib.request
 from urllib.parse import urlparse
 import zipfile
@@ -105,7 +106,7 @@ def download_package(url, checksum, destination, progress=None, *, gitcode_versi
         raise UpdateInstallError('Update manifest is missing a valid SHA256 checksum')
     digest = hashlib.sha256()
     received = 0
-    opener = urllib.request.build_opener(_TrustedRedirect(gitcode_version))
+    opener = network.build_opener(_TrustedRedirect(gitcode_version))
     request = urllib.request.Request(url, headers={'User-Agent': 'VoxGo-Updater'})
     try:
         with opener.open(request, timeout=30) as response, open(destination, 'wb') as output:

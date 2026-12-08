@@ -203,6 +203,30 @@ class WhisperRuntimeDeviceTest(unittest.TestCase):
             recognizer.transcribe_audio_bytes_with_language(b"\x00\x00" * 1600, sample_rate=16000)
         self.assertEqual(devices, ["cuda"])
 
+    def test_english_usage_requires_completed_inference_with_native_english_only_model(self):
+        used = []
+        recognizer = SpeechRecognizer(WhisperConfig(source_language="en", pure_english_environment=True,
+                                                     model_size="base.en", local_files_only=True),
+                                      english_fast_path_used=lambda: used.append(True))
+        native = SimpleNamespace(is_multilingual=True)
+        with patch('voxgo.asr.whisper_engine.WhisperModel', return_value=SimpleNamespace(model=native)):
+            recognizer.initialize()
+        audio = b"\x00\x00" * 1600
+        with patch.object(recognizer, '_transcribe_audio_array', return_value=SimpleNamespace(text='hello')):
+            recognizer.transcribe_audio_bytes_with_language(audio, 16000)
+            self.assertFalse(used)
+            native.is_multilingual = False
+            recognizer.config.pure_english_environment = False
+            recognizer.transcribe_audio_bytes_with_language(audio, 16000)
+            self.assertFalse(used)
+            recognizer.config.pure_english_environment = True
+            recognizer.transcribe_audio_bytes_with_language(audio, 16000)
+            self.assertEqual(used, [True])
+        with patch.object(recognizer, '_transcribe_audio_array', side_effect=ValueError('failed inference')):
+            with self.assertRaises(ValueError):
+                recognizer.transcribe_audio_bytes_with_language(audio, 16000)
+        self.assertEqual(used, [True])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -232,7 +232,7 @@ $relay.Run((Join-Path $Folder 'stop'))
         self.assertEqual(actual['model'], MODEL)
         self.assertIn('日文翻译成中文', actual['messages'][-1]['content'])
         self.assertIn('まだ入らないで、あと三秒。', actual['messages'][-1]['content'])
-        self.assertEqual(actual['max_tokens'], 80)
+        self.assertEqual(actual['max_completion_tokens'], 80)
         self.assertEqual(self.count(), 1)
         rows = [json.loads(line) for line in (self.folder / 'online-relay.jsonl').read_text().splitlines()]
         self.assertEqual([r['kind'] for r in rows], ['attempt_reserved', 'attempt_completed'])

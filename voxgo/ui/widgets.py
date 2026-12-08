@@ -39,8 +39,7 @@ class TranslationTestRunner:
         self._cancelled = threading.Event()
         self._loop = None
         self._task = None
-        if self._config.provider == "local":
-            self._config.enable_local_phrase_cache = False
+        self._config.enable_local_phrase_cache = False
 
     def start(self):
         threading.Thread(target=self._run, name="translation-test", daemon=True).start()

@@ -5,6 +5,7 @@ Update manifest fetching and version comparison for VoxGo.
 import json
 import re
 import time
+from voxgo import network
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
@@ -109,7 +110,7 @@ def fetch_update_manifest(url: str, user_agent: str = "VoxGo", timeout: int = 8)
         },
     )
     opener = _direct_opener_for_local_url(url)
-    open_url = opener.open if opener else urllib.request.urlopen
+    open_url = opener.open if opener else network.urlopen
     with open_url(request, timeout=timeout) as response:
         body = response.read(1024 * 1024)
     return json.loads(body.decode("utf-8-sig"))

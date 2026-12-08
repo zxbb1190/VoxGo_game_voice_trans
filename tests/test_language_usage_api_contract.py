@@ -117,7 +117,7 @@ class LanguageUsageApiContractTests(unittest.TestCase):
             collector.stop()
             collector._thread.join(3)
             self.assertFalse(collector._thread.is_alive())
-            store = AggregateStore(root, '0.6.0', today=lambda: day)
+            store = AggregateStore(root, '0.6.0', today=lambda: day, package_type='lite')
             legacy = store.snapshots()[0]
             allowed[0] = True
             collector = LocalAnalytics(root, '0.6.0', storage_root=Path(root) / 'shards', count_start=False,

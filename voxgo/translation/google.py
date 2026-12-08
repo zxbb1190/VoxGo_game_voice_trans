@@ -1,4 +1,7 @@
 import asyncio
+
+import aiohttp
+from voxgo.network import ProxySettings
 import html
 import time
 
@@ -40,7 +43,8 @@ class GoogleCloudProvider(TranslatorProvider):
         start_time = time.time()
 
         try:
-            async with session.post(GOOGLE_TRANSLATE_ENDPOINT, params=params, headers=headers) as response:
+            options = ProxySettings.from_config(self.config).request_options(GOOGLE_TRANSLATE_ENDPOINT)
+            async with session.post(GOOGLE_TRANSLATE_ENDPOINT, params=params, headers=headers, **options) as response:
                 if response.status == 200:
                     data = await response.json()
                     translations = ((data.get("data") or {}).get("translations") or [])
@@ -74,6 +78,9 @@ class GoogleCloudProvider(TranslatorProvider):
                 return TranslationResult(translated, request.source_lang, request.target_lang, self.name,
                                          failure_reason=classify_api_failure(status=response.status))
 
+        except (aiohttp.ClientProxyConnectionError, aiohttp.ClientHttpProxyError):
+            return TranslationResult("[翻译失败] 无法连接代理，请检查代理地址、端口和代理程序。",
+                                     request.source_lang, request.target_lang, self.name, failure_reason="network")
         except asyncio.TimeoutError:
             logger.error("Google 翻译 API 超时")
             return TranslationResult(

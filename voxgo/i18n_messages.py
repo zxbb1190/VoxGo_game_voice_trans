@@ -4,6 +4,21 @@ Runtime values and external content are not translated. No network required.
 """
 
 MESSAGES = {
+    "Network proxy": ["网络代理", "ネットワークプロキシ", "네트워크 프록시", "Сетевой прокси"],
+    "Use system proxy": ["跟随系统", "システム設定を使用", "시스템 설정 사용", "Системные настройки"],
+    "Manual HTTP proxy": ["手动指定 HTTP 代理", "HTTP プロキシを手動指定", "HTTP 프록시 직접 지정", "Задать HTTP-прокси"],
+    "Direct connection": ["直连", "直接接続", "직접 연결", "Прямое подключение"],
+    "Connection mode": ["连接方式", "接続方法", "연결 방식", "Режим подключения"],
+    "Proxy host": ["代理地址", "プロキシホスト", "프록시 주소", "Адрес прокси"],
+    "Proxy port": ["代理端口", "プロキシポート", "프록시 포트", "Порт прокси"],
+    "[Translation failed] Cannot reach the proxy. Check its address, port and service.": ["[翻译失败] 无法连接代理，请检查代理地址、端口和代理程序。", "[翻訳失敗] プロキシのアドレス、ポート、起動状態を確認してください。", "[번역 실패] 프록시 주소, 포트와 실행 상태를 확인하세요.", "[Ошибка перевода] Проверьте адрес, порт и доступность прокси."],
+
+    "GPU recognition is unavailable. No CUDA-capable NVIDIA GPU was detected. Your previous device is still selected.": [
+        "GPU 识别不可用：未检测到支持 CUDA 的 NVIDIA 显卡。已保留原识别设备。",
+        "GPU 認識を使用できません。CUDA 対応の NVIDIA GPU が検出されなかったため、元の認識デバイスを使用します。",
+        "GPU 인식을 사용할 수 없습니다. CUDA를 지원하는 NVIDIA GPU를 찾지 못해 기존 인식 장치를 유지합니다.",
+        "Распознавание на GPU недоступно. Видеокарта NVIDIA с поддержкой CUDA не обнаружена. Сохранено прежнее устройство."
+    ],
     "GPU recognition defaults to Balanced. Fast mode and thread count are available when you select CPU.": [
         "GPU 识别默认使用均衡模式。极速模式和线程数仅适用于 CPU；切换到 CPU 后可调整。",
         "GPU 認識の既定はバランスモードです。高速モードとスレッド数の設定は CPU 選択時に利用できます。",
@@ -750,11 +765,11 @@ MESSAGES = {
         "균형",
         "Сбалансированный"
     ],
-    "Basic statistics are always enabled to count daily active installations, using a daily identifier that is not linked across days. Optional Full statistics include classic and cinema subtitle counts and whether recognition ran on CPU or GPU. You can turn Full off at any time. Neither includes audio, recognized text or translations.": [
-        "基础统计始终启用，用于统计每日活跃安装数，使用不跨日关联的每日标识。可选的详细统计包含经典浮窗和电影字幕各自显示的译文条数，以及实际用于识别的设备类型（CPU 或 GPU），你可以随时关闭。均不包含语音、识别或翻译内容。",
-        "基本統計は日をまたいで関連付けない識別子で、その日のアクティブなインストール数を集計します。任意の詳細統計では通常・映画字幕の表示件数と、認識に使った CPU・GPU の種別を記録します。詳細統計はいつでも無効にできます。音声、認識テキスト、翻訳内容は含まれません。",
-        "기본 통계는 날짜 간에 연결되지 않는 일일 식별자로 일일 활성 설치 수를 집계합니다. 선택 사항인 상세 통계에는 클래식·영화 자막 수와 실제 인식에 사용한 CPU 또는 GPU 유형이 포함됩니다. 언제든지 상세 통계를 끌 수 있으며 음성, 인식 텍스트 및 번역 내용은 포함되지 않습니다.",
-        "Базовая статистика учитывает активные установки по идентификатору, который меняется каждый день. Подробная статистика включает число обычных и киносубтитров и тип устройства, выполнившего распознавание (CPU или GPU). Её можно отключить в любой момент. Аудио, распознанный текст и переводы не передаются."
+    "Basic statistics are always enabled to count daily active installations, using a daily identifier that is not linked across days. Optional Full statistics include classic and cinema subtitle counts, CPU or GPU recognition, and whether English-only mode was enabled and used. You can turn Full off at any time. Neither includes audio, recognized text or translations.": [
+        "基础统计始终启用，用于统计每日活跃安装数，使用不跨日关联的每日标识。可选的详细统计包含经典浮窗和电影字幕的译文条数、实际识别设备（CPU 或 GPU），以及是否开启纯英文环境、是否用英文专用模型完成识别。你可以随时关闭。均不包含语音、识别或翻译内容。",
+        "基本統計は日をまたいで関連付けない識別子で、その日のアクティブなインストール数を集計します。任意の詳細統計では通常・映画字幕の表示件数、認識に使った CPU・GPU の種別、英語専用モードの有効化と英語専用モデルの使用有無を記録します。詳細統計はいつでも無効にできます。音声、認識テキスト、翻訳内容は含まれません。",
+        "기본 통계는 날짜 간에 연결되지 않는 일일 식별자로 일일 활성 설치 수를 집계합니다. 선택 사항인 상세 통계에는 클래식·영화 자막 수, 인식에 사용한 CPU 또는 GPU 유형, 영어 전용 설정과 영어 전용 모델의 실제 사용 여부가 포함됩니다. 언제든지 상세 통계를 끌 수 있으며 음성, 인식 텍스트 및 번역 내용은 포함되지 않습니다.",
+        "Базовая статистика учитывает активные установки по идентификатору, который меняется каждый день. Подробная статистика включает число обычных и киносубтитров, тип устройства распознавания (CPU или GPU), включение английского режима и использование англоязычной модели. Её можно отключить в любой момент. Аудио, распознанный текст и переводы не передаются."
     ],
     "Beta": [
         "Beta",

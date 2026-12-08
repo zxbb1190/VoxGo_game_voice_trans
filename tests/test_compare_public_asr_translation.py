@@ -81,7 +81,7 @@ class ComparisonPlanTest(unittest.TestCase):
                 self.assertEqual(client.http_status,200)
                 self.assertEqual(journal.count,1)
                 self.assertFalse(session.kwargs['allow_redirects'])
-                self.assertEqual(session.kwargs['json']['max_tokens'],80)
+                self.assertEqual(session.kwargs['json']['max_completion_tokens'],80)
                 self.assertIn('日文翻译成中文',session.kwargs['json']['messages'][-1]['content'])
                 with self.assertRaisesRegex(ValueError,'blocked'):
                     session.post(ENDPOINT,json={'model':'paid/other'})

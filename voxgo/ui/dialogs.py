@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from voxgo.ui.proxy_settings import ProxyPanel
 from voxgo.app_info import APP_VERSION
 from voxgo.audio.capture import AudioConfig
 from voxgo.i18n import UI_LANGUAGE_OPTIONS, UI_LANGUAGE_ZH, uses_english_source, normalize_ui_language, localized_output, localize_text, set_qt_ui_language
@@ -424,6 +425,9 @@ class FirstRunWizard(QDialog):
         self.wizard_endpoint_label = QLabel()
         form.addRow(self.wizard_endpoint_label, self.wizard_endpoint_input)
 
+        self.proxy_panel = ProxyPanel(self.translation_config, self._ui_language)
+        form.addRow(self.proxy_panel)
+
         test_row = QHBoxLayout()
         self.wizard_translation_test_button = QPushButton()
         self.wizard_translation_test_label = QLabel()
@@ -551,6 +555,7 @@ class FirstRunWizard(QDialog):
         self.app_config.language = language
         if hasattr(self, "audio_source_selector"):
             self.audio_source_selector.set_language(language)
+        self.proxy_panel.set_language(language)
         self.setWindowTitle(_tr(language, "VoxGo 首次启动向导", "VoxGo First-Run Setup"))
         self.offline_start.setText(_tr(language, "使用离线翻译（无需 API Key）\n仅支持中文与英语互译",
                                        "Use offline translation (no API key)\nChinese ↔ English only"))
@@ -697,6 +702,7 @@ class FirstRunWizard(QDialog):
         return _copy_audio_config(self.audio_config)
 
     def _collect_translation_values(self):
+        self.proxy_panel.collect(self.translation_config)
         self.translation_config.provider = normalize_translation_provider(self.wizard_provider_combo.currentData())
         self.translation_config.api_key = self.wizard_api_key_input.text().strip()
         if self.translation_config.provider == "openai_compatible":
@@ -739,6 +745,7 @@ class FirstRunWizard(QDialog):
         self._translation_test_runner = TranslationTestRunner(
             self.translation_config,
             self._handle_translation_test_result,
+            self._ui_language,
         )
         self._translation_test_runner.start()
 

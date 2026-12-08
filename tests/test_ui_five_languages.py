@@ -68,6 +68,53 @@ class UiFiveLanguageTests(unittest.TestCase):
                     self.assertEqual((d.whisper_config.device, d.whisper_config.cpu_threads), ("auto", 3))
                 d.close()
 
+    def test_proxy_controls_preserve_manual_address_in_all_five_languages(self):
+        for language, _ in UI_LANGUAGE_OPTIONS:
+            with self.subTest(language=language):
+                config = TranslationConfig(proxy_mode="manual", proxy_host="localhost", proxy_port=8123)
+                dialog = SettingsDialog(OverlayConfig(), HotkeyConfig(), translation_config=config,
+                                        app_config=RuntimeConfig(language=language))
+                panel = dialog.proxy_panel
+                self.assertEqual(panel.title(), localize_text(language, "Network proxy"))
+                self.assertEqual(panel.port.value(), 8123)
+                self.assertFalse(panel.host.isHidden())
+                panel.mode.setCurrentIndex(panel.mode.findData("direct"))
+                self.assertTrue(panel.host.isHidden())
+                panel.mode.setCurrentIndex(panel.mode.findData("manual"))
+                self.assertEqual(panel.host.text(), "localhost")
+                panel.port.setValue(9001)
+                dialog._collect_values()
+                self.assertEqual(dialog.translation_config.proxy_port, 9001)
+                dialog.close()
+
+    def test_rejected_gpu_is_explained_in_the_speech_tab_and_clears(self):
+        from PyQt5.QtTest import QTest
+        for language, _ in UI_LANGUAGE_OPTIONS:
+            with self.subTest(language=language):
+                d = SettingsDialog(OverlayConfig(), HotkeyConfig(), app_config=RuntimeConfig(language=language))
+                def reject_cuda(_overlay, _hotkeys, audio, _translation, whisper, *_):
+                    if whisper.device == "cuda":
+                        whisper.device, audio.latency_mode = "cpu", "fast"
+                d.settings_changed.connect(reject_cuda)
+                d.gpu_warning_timer.setInterval(15)
+                cuda = d.whisper_device_combo.findData("cuda")
+                self.assertTrue(d.gpu_warning.isHidden())
+                d.whisper_device_combo.setCurrentIndex(cuda)
+                self.assertEqual(d.whisper_device_combo.currentData(), "cpu")
+                self.assertFalse(d.gpu_warning.isHidden())
+                self.assertIn("NVIDIA", d.gpu_warning.text())
+                self.assertTrue(d.gpu_warning_timer.isActive())
+                for _ in range(50):
+                    QTest.qWait(10)
+                    if d.gpu_warning.isHidden():
+                        break
+                self.assertTrue(d.gpu_warning.isHidden())
+                d.whisper_device_combo.setCurrentIndex(cuda)
+                self.assertFalse(d.gpu_warning.isHidden())
+                d.whisper_device_combo.setCurrentIndex(d.whisper_device_combo.findData("auto"))
+                self.assertTrue(d.gpu_warning.isHidden())
+                d.close()
+
     def test_language_codes_autonyms_and_legacy_settings_roundtrip(self):
         self.assertEqual([c for c,_ in UI_LANGUAGE_OPTIONS],['zh-CN','en-US',*NEW])
         for alias,code in (('ja_JP','ja-JP'),('日本語','ja-JP'),('한국어','ko-KR'),('ru','ru-RU'),('Русский','ru-RU'),('zh_CN','zh-CN'),('English','en-US')):

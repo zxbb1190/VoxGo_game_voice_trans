@@ -86,7 +86,7 @@ class PromptABClient(BlockerClient):
                 if (not case or case["id"] in self.sent_cases
                         or context.get("source") != case["source"] or context.get("target") != case["target"]
                         or context.get("input") != case["input"] or payload.get("model") != MODEL
-                        or payload.get("max_tokens") != 80 or payload.get("temperature") != 0
+                        or payload.get("max_completion_tokens") != 80 or "temperature" in payload or "max_tokens" in payload
                         or payload.get("stream") is not False or len(messages) != 2
                         or messages[0] != {"role": "system", "content": translation_system_prompt(case["source"], case["target"])}
                         or messages[1] != {"role": "user", "content": (

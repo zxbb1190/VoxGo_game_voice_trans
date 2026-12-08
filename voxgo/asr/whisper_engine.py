@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Callable, Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import Request
+from voxgo.network import urlopen
 
 import numpy as np
 import soxr
@@ -266,6 +267,7 @@ class SpeechRecognizer:
         download_progress_callback: Optional[Callable[[ModelDownloadProgress], None]] = None,
         device_fallback_callback: Optional[Callable[[str, str], None]] = None,
         inference_device_callback: Optional[Callable[[str], None]] = None,
+        english_fast_path_used: Optional[Callable[[], None]] = None,
     ):
         self.config = config or WhisperConfig()
         if self.config.vad_parameters is None:
@@ -274,6 +276,7 @@ class SpeechRecognizer:
         self._download_progress_callback = download_progress_callback
         self._device_fallback_callback = device_fallback_callback
         self._inference_device_callback = inference_device_callback
+        self._english_fast_path_used = english_fast_path_used
         self._model: Optional[WhisperModel] = None
         self._model_path: Optional[str] = None
         self._loaded_model_size: str = ""
@@ -539,6 +542,8 @@ class SpeechRecognizer:
     def _download_model_from_huggingface(self, repo_id: str, endpoint: str, source: str):
         from huggingface_hub import snapshot_download
 
+        from voxgo.network import configure_hub_downloads
+        configure_hub_downloads()
         self._model_path = snapshot_download(
             repo_id,
             cache_dir=str(self._model_dir),
@@ -990,6 +995,13 @@ class SpeechRecognizer:
                 self._inference_device_callback(self._runtime_device)
             except Exception as exc:
                 logger.debug("ASR device observation failed: {}", exc)
+        if (self._english_fast_path_used and self.config.pure_english_environment
+                and self.config.source_language == "en"
+                and getattr(getattr(self._model, "model", None), "is_multilingual", None) is False):
+            try:
+                self._english_fast_path_used()
+            except Exception as exc:
+                logger.debug("English fast path observation failed: {}", exc)
         return result
 
     def _transcribe_audio_array(

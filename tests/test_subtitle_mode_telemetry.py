@@ -131,6 +131,62 @@ class SubtitleModeTelemetryTests(unittest.TestCase):
         store.asr_devices = True
         self.assertEqual(store.snapshots()[0]['asr_devices'], ['cpu', 'cuda'])
 
+    def test_english_choice_saved_on_start_midnight_and_actual_inference(self):
+        day = self.day
+        selected = True
+        daily = DailySnapshotStore(self.shard.parent, today=lambda: day)
+        metrics = DailyMetrics(daily, '0.6.2', english_setting=lambda: selected)
+        metrics.flush()
+        def flags(d):
+            return daily.load(str(d))['english_fast_path']
+        self.assertEqual(flags(day), {'enabled': True, 'used': False})
+        selected = False
+        metrics.record_english_fast_path(False)
+        day += timedelta(days=1)
+        metrics.increment('sessions')
+        metrics.record_english_fast_path(True, True, event_day=day-timedelta(days=1))
+        metrics.flush()
+        self.assertEqual(flags(self.day), {'enabled': True, 'used': True})
+        self.assertEqual(flags(day), {'enabled': False, 'used': False})
+        selected = True
+        day += timedelta(days=1)
+        metrics.increment('sessions')
+        metrics.flush()
+        self.assertEqual(flags(day), {'enabled': True, 'used': False})
+        local_only = DailyMetrics(daily, '0.6.2')
+        local_only.record_english_fast_path(True, True)
+        self.assertNotIn('english_fast_path', local_only.snapshot)
+
+    def test_english_reports_require_capability_and_merge_across_shards(self):
+        self.write()
+        shard = json.loads(self.shard.read_text())
+        consent = SimpleNamespace(telemetry_consent='allowed', telemetry_consent_version=CONSENT_VERSION)
+        other = self.root / 'shards' / uuid.uuid4().hex / self.shard.name
+        other.parent.mkdir()
+        other.write_text(json.dumps(dict(shard, english_fast_path={'enabled':False, 'used':False})))
+        for i, (available, used) in enumerate(((False, False), (True, True))):
+            shard['english_fast_path'] = {'enabled':True, 'used':used}
+            self.shard.write_text(json.dumps(shard))
+            sent = []
+            def transport(method, path, payload=None):
+                if method == 'GET':
+                    self.assertIn('english_fast_path=1', path)
+                    response = dict(schema_version=1, telemetry_enabled=True, telemetry_sample_rate=1,
+                                    sync_interval_seconds=900)
+                    if available:
+                        response['english_fast_path_schema'] = 1
+                    return 200, {}, response
+                sent.append(payload)
+                return 200, {}, dict(success=True, snapshot_id=payload['snapshot_id'], revision=payload['revision'])
+            RemoteUploader(self.root, lambda: consent, transport=transport,
+                           start=False, clock=lambda: 100 + i * 2000).sync_once()
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0].get('english_fast_path'), shard['english_fast_path'] if available else None)
+        self.write()
+        store = AggregateStore(self.root, '0.6.2')
+        self.assertEqual(store.snapshots(), [])
+        self.assertEqual(store._load()['days'][str(self.day)]['english_fast_path'], {'enabled':True, 'used':True})
+
     def test_asr_device_upload_negotiation_with_legacy_worker(self):
         self.write()
         shard = json.loads(self.shard.read_text())

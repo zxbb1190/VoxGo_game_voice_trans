@@ -91,6 +91,14 @@ jobs:
           .\.venv-win\Scripts\python.exe scripts/patch_base_archive.py store --version "$env:APP_VERSION" --directory release
           if ($LASTEXITCODE) { throw "Patch build inputs could not be archived" }
 
+      - name: Prepare optional cross-version patches
+        if: hashFiles(format('docs/releases/v{0}.patch-sources.json', env.APP_VERSION)) != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VOXGO_PATCH_SIGNING_KEY: ${{ secrets.VOXGO_PATCH_SIGNING_KEY }}
+        run: .\.venv-win\Scripts\python scripts/product_release_routes.py prepare --product $env:APP_VERSION
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -105,6 +113,13 @@ jobs:
           fail_on_unmatched_files: true
           make_latest: true
           overwrite_files: true
+
+      - name: Upload and read back cross-version payloads
+        if: hashFiles(format('docs/releases/v{0}.patch-sources.json', env.APP_VERSION)) != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\.venv-win\Scripts\python scripts/product_release_routes.py publish --product $env:APP_VERSION
 
       - name: Sync GitCode Lite mirror
         id: gitcode_mirror
@@ -137,6 +152,11 @@ jobs:
           git fetch origin main:refs/remotes/origin/main
           git checkout -B main origin/main
 
+          if (Test-Path 'build/product-routes/indices') {
+            New-Item -ItemType Directory -Force docs/patches | Out-Null
+            Copy-Item -Path 'build/product-routes/indices/*' -Destination 'docs/patches' -Recurse -Force
+            git add -- docs/patches
+          }
           $manifestPath = "docs\update.json"
           $syncArgs = @("site", "--version", $env:APP_VERSION)
           if ($env:GITCODE_MIRROR_VERIFIED -eq 'true') { $syncArgs += "--mirror-verified" }

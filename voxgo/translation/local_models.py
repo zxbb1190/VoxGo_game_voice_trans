@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import threading
+from voxgo import network
 import urllib.request
 import urllib.error
 from urllib.parse import urljoin, urlparse
@@ -210,7 +211,7 @@ def download_model(model_id=DEFAULT_LOCAL_MODEL, progress=None, root=None, sourc
                 for item in direction.files:
                     url = model_source_url(direction.repository, direction.revision, item.name, active_source)
                     request = urllib.request.Request(url, headers={"User-Agent": "VoxGo-offline-models"})
-                    opener = urllib.request.build_opener(_ModelRedirectHandler(active_source))
+                    opener = network.build_opener(_ModelRedirectHandler(active_source))
                     with opener.open(request, timeout=60) as response, (folder / item.name).open("wb") as output:
                         if not response.geturl().startswith("https://"):
                             raise ValueError("Offline model download requires HTTPS")

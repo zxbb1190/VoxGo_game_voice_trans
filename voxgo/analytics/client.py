@@ -20,7 +20,8 @@ class LocalAnalytics:
 
     def __init__(self, root, app_version, *, flush_interval=30.0, storage_root=None, cleanup_hook=None,
                  collection_allowed=None, count_start=True, lifecycle_root=None,
-                 language_usage_allowed=None, subtitle_modes=False, first_setup_day=None, asr_devices=False):
+                 language_usage_allowed=None, subtitle_modes=False, first_setup_day=None, asr_devices=False,
+                 english_setting=None):
         self._root = Path(storage_root) if storage_root is not None else Path(root) / 'analytics'
         self._version = app_version
         self._cleanup_hook = cleanup_hook
@@ -28,6 +29,7 @@ class LocalAnalytics:
         self._language_usage_allowed = language_usage_allowed
         self._subtitle_modes = subtitle_modes
         self._asr_devices = asr_devices
+        self._english_setting = english_setting
         self._first_setup_day = first_setup_day
         self._count_start = count_start
         self._lifecycle_root = Path(lifecycle_root) if lifecycle_root is not None else None
@@ -66,6 +68,10 @@ class LocalAnalytics:
     def record_asr_device(self, device):
         if self._asr_devices and device in ('cpu', 'cuda'):
             self._submit('record_asr_device', device, datetime.now(timezone.utc).date())
+
+    def record_english_fast_path(self, enabled, used=False):
+        if self._english_setting is not None:
+            self._submit('record_english_fast_path', enabled, used, datetime.now(timezone.utc).date())
 
     def record_subtitle_presented(self, mode):
         if self._subtitle_modes and mode in ('classic', 'cinema'):
@@ -217,7 +223,7 @@ class LocalAnalytics:
             metrics = DailyMetrics(store, self._version, package_type=self._package_type,
                                    language_usage_allowed=self._language_usage_allowed,
                                    subtitle_modes=self._subtitle_modes, first_setup_day=self._first_setup_day,
-                                   asr_devices=self._asr_devices)
+                                   asr_devices=self._asr_devices, english_setting=self._english_setting)
             self._start_lifecycle()
             with self._snapshot_guard:
                 if self._lifecycle_abandoned.is_set() or not self._can_collect():
@@ -290,7 +296,8 @@ class LocalAnalytics:
 
 class AuthorizedAnalytics:
     """Remote buffers are isolated by explicit authorization epoch."""
-    def __init__(self, root, app_version, consent_getter):
+    def __init__(self, root, app_version, consent_getter, english_setting=None):
+        self.english_setting = english_setting
         self.root = Path(root)
         self.version = app_version
         self.get_consent = consent_getter
@@ -407,6 +414,7 @@ class AuthorizedAnalytics:
                     collection_allowed=lambda: may_upload(self._remote_consent(epoch), True),
                     language_usage_allowed=lambda: self._language_usage_allowed(epoch),
                     subtitle_modes=True, asr_devices=True,
+                    english_setting=self.english_setting,
                     first_setup_day=(getattr(config, 'basic_first_run_date', None)
                                      if getattr(config, 'telemetry_install_origin', None) == 'new_install'
                                      and getattr(config, 'setup_completed', False) is True else None),
@@ -440,6 +448,11 @@ class AuthorizedAnalytics:
 
     def observe(self, name, elapsed_ms):
         self._call('observe', name, elapsed_ms)
+
+    def record_english_fast_path(self, enabled, used=False):
+        remote = self.remote
+        if remote is not None and not self._stopping:
+            remote.record_english_fast_path(enabled, used)
 
     def record_asr_device(self, device):
         remote = self.remote

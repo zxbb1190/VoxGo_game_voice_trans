@@ -2,6 +2,7 @@
 import argparse
 import base64
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -18,6 +19,10 @@ from voxgo.update.patches import (
     APP, MAX_INDEX, MAX_PAYLOAD, METADATA, atomic_write, check_path, digest_bytes, encoded,
     EDITIONS, file_hash, identity, load_json, managed, next_inventory, verify_route,
 )
+
+
+class FullReleaseRequired(ValueError):
+    """The two packages cannot share a file-level update."""
 
 
 def inventory(root):
@@ -55,25 +60,39 @@ def write_blob(root, changes, out):
                         shutil.copyfileobj(src, dst, 1024 * 1024)
         size, checksum = tmp.stat().st_size, file_hash(tmp)
         if size > MAX_PAYLOAD or sum((root / n).stat().st_size for n, _, h in changes if h) > MAX_PAYLOAD:
-            raise ValueError('Patch exceeds the small-update limit; issue a full release')
+            raise FullReleaseRequired('Patch exceeds the small-update limit; issue a full release')
         os.replace(tmp, out / (checksum + '.zip'))
         return checksum, size
     finally:
         tmp.unlink(missing_ok=True)
 
 
-def build(root, sources, target_revision, key, out):
+def build(root, sources, target_revision, key, out, product_version=None, app_only=False):
     sources = sorted(sources, key=lambda s: s['revision'])
     if not sources or [s['revision'] for s in sources] != list(range(target_revision)):
         raise ValueError('Provide every published source inventory, beginning with revision 0')
     public = base64.b64encode(key.public_key().public_bytes_raw()).decode('ascii')
     target = snapshot(root, sources[0]['base'], target_revision, public)
+    if app_only:
+        if product_version:
+            raise ValueError('An application-only revision must use the existing product version')
+        # Only the embedded Python application is delivered. Keep the published
+        # runtime's exact inventory, including platform DLLs from the original CI host.
+        if any({k:v for k,v in source['files'].items() if k != APP} !=
+               {k:v for k,v in sources[-1]['files'].items() if k != APP} for source in sources[:-1]):
+            raise ValueError('Non-application changes in revision history require the full revision builder')
+        target['files'] = {**sources[-1]['files'], APP: target['files'][APP]}
     out.mkdir(parents=True, exist_ok=True)
     index = {k: target[k] for k in ('schema', 'base', 'edition', 'revision')}
+    if product_version:
+        identity(product_version, target['edition'], 0)
+        if tuple(map(int, product_version.split('.'))) <= tuple(map(int, target['base'].split('.'))):
+            raise ValueError('Expected a newer product version')
+        index['product_version'] = target['product_version'] = product_version
     index.update(channel='stable', target_tree=digest_bytes(encoded(target['files'])), routes={})
     for source in sources:
         if any(source[k] != target[k] for k in ('schema', 'base', 'edition', 'public_key', 'fixed')):
-            raise ValueError('Base version, edition, trust key or protected assets changed; issue a full release')
+            raise FullReleaseRequired('Base version, edition, trust key or protected assets changed; issue a full release')
         old, new = source['files'], target['files']
         changes = [[name, old.get(name), new.get(name)] for name in sorted(old.keys() | new.keys())
                    if old.get(name) != new.get(name)]
@@ -93,12 +112,15 @@ def build(root, sources, target_revision, key, out):
     return envelope, target
 
 
-def verify_assets(assets, history, version, revision):
+def verify_assets(assets, history, version, revision, product_version=None, editions=EDITIONS):
     """Verify an uploaded release against the exact published source inventories."""
     checked_payloads = {}
-    for edition in EDITIONS:
+    for edition in editions:
         envelope = load_json(assets / f'{edition}.json')
         target = load_json(assets / f'{edition}-r{revision}.inventory.json')
+        signed = json.loads(base64.b64decode(envelope['payload'], validate=True))
+        if signed.get('product_version') != product_version or target.get('product_version') != product_version:
+            raise ValueError('Published target product version differs')
         for r in range(revision):
             source = load_json(history / f'{edition}-r{r}.inventory.json')
             if ((source['base'], source['edition'], source['revision']) != (version, edition, r)
@@ -140,12 +162,15 @@ def main():
     patch = sub.add_parser('patch')
     patch.add_argument('--root', type=Path, required=True)
     patch.add_argument('--source', type=Path, nargs='+', required=True)
+    patch.add_argument('--app-only', action='store_true', help='Publish only the rebuilt frozen application')
+    patch.add_argument('--product-version', help='Public release version for cross-version routes')
     patch.add_argument('--revision', type=int, required=True)
     patch.add_argument('--out', type=Path, required=True)
     verify = sub.add_parser('verify')
     verify.add_argument('--assets', type=Path, required=True)
     verify.add_argument('--history', type=Path, required=True)
     verify.add_argument('--version', required=True)
+    verify.add_argument('--product-version')
     verify.add_argument('--revision', type=int, required=True)
     args = parser.parse_args()
     if args.command == 'base':
@@ -163,11 +188,15 @@ def main():
         atomic_write(args.out / 'patch-requirements.txt', ('\n'.join(packages) + '\n').encode('ascii'))
         atomic_write(args.out / 'patch-python.txt', platform.python_version().encode('ascii'))
     elif args.command == 'verify':
-        verify_assets(args.assets, args.history, args.version, args.revision)
+        verify_assets(args.assets, args.history, args.version, args.revision, args.product_version)
     else:
         key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(
             os.environ['VOXGO_PATCH_SIGNING_KEY'], validate=True))
-        build(args.root, [load_json(p) for p in args.source], args.revision, key, args.out)
+        if args.product_version:
+            from voxgo.app_info import APP_VERSION
+            if APP_VERSION != args.product_version:
+                raise ValueError('Checkout does not match target product version')
+        build(args.root, [load_json(p) for p in args.source], args.revision, key, args.out, args.product_version, args.app_only)
 
 
 if __name__ == '__main__':

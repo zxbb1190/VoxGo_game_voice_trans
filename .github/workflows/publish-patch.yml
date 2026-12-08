@@ -5,6 +5,10 @@ on:
       base:
         description: Existing full release version (for example 0.6.2)
         required: true
+      app_only:
+        description: Only replace the embedded app (use for the 0.6.2 r1 code-only revision)
+        type: boolean
+        default: false
       revision:
         description: Next sequential revision (1, 2, ...)
         required: true
@@ -80,9 +84,11 @@ jobs:
         env:
           VOXGO_PATCH_SIGNING_KEY: ${{ secrets.VOXGO_PATCH_SIGNING_KEY }}
         run: |
+          $options = @()
+          if ('${{ inputs.app_only }}' -eq 'true') { $options += '--app-only' }
           foreach ($edition in 'lite','full','full-cuda') {
             $sources = @(Get-ChildItem build/patch-inputs -Filter "$edition-r*.inventory.json" | ForEach-Object FullName)
-            .\.venv-win\Scripts\python scripts/revision_release.py patch --root "build/patch-$edition" --source @sources --revision $env:REVISION --out build/patch-assets
+            .\.venv-win\Scripts\python scripts/revision_release.py patch --root "build/patch-$edition" --source @sources --revision $env:REVISION --out build/patch-assets @options
             if ($LASTEXITCODE) { throw "Patch generation failed" }
           }
       - name: Publish immutable assets then advance the website indices

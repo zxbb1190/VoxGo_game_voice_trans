@@ -78,6 +78,8 @@ class OverlaySettingsController:
         )
         current_ui_language = app.config.app.language
         app.config.translation = translation_config
+        from voxgo.network import configure_proxy
+        configure_proxy(translation_config)
         app.config.translation.provider = normalize_translation_provider(
             app.config.translation.provider
         )
@@ -131,6 +133,7 @@ class OverlaySettingsController:
         app._save_user_settings()
         if hasattr(app, "_analytics_call"):
             app._analytics_call("refresh_consent")
+            app._analytics_call("record_english_fast_path", app.config.whisper.pure_english_environment)
         current_device = (
             app.config.audio.input_device_id,
             app.config.audio.input_device_index,

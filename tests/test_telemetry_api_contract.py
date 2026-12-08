@@ -125,6 +125,10 @@ assert.equal((await capability('?asr_devices=1')).asr_devices_schema, undefined)
 migrate('0010_asr_devices.sql');
 assert.equal((await capability(both)).asr_devices_schema, undefined);
 assert.equal((await capability(both+'&asr_devices=1')).asr_devices_schema, 1);
+assert.equal((await capability('?english_fast_path=1')).english_fast_path_schema, undefined);
+migrate('0011_english_fast_path.sql');
+assert.equal((await capability(both)).english_fast_path_schema, undefined);
+assert.equal((await capability(both+'&english_fast_path=1')).english_fast_path_schema, 1);
 Object.assign(env, {BASIC_TELEMETRY_ENABLED:'true', BASIC_IP_LIMITER:allow, BASIC_DAILY_LIMITER:allow});
 const basicResponse = await worker.fetch(new Request('https://api.voxgo.cn/v1/telemetry/basic', {
   method:'POST', headers:{'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},
@@ -140,6 +144,8 @@ const dashboard = await getDashboardStats(db, 7, now + 86400000);
 const modes = dashboard.breakdowns.subtitle_modes;
 assert.equal(dashboard.breakdowns.asr_devices.both_installs, 1);
 assert.equal(dashboard.breakdowns.asr_devices.gpu_rate, 100);
+assert.equal(dashboard.breakdowns.english_fast_path.enabled_installs, 1);
+assert.equal(dashboard.breakdowns.english_fast_path.used_installs, 1);
 assert.equal(modes.both_installs, 1);
 assert.equal(modes.cinema_adoption_rate, 100);
 assert.equal(modes.cinema_subtitle_share, 75);
@@ -165,7 +171,7 @@ class TelemetryApiContractTests(unittest.TestCase):
         api_root = Path(os.environ['VOXGO_API_ROOT']).resolve()
         with tempfile.TemporaryDirectory() as root:
             day = datetime.now(timezone.utc).date()
-            store = AggregateStore(root, '0.5.3-dev', today=lambda: day)
+            store = AggregateStore(root, '0.6.2', today=lambda: day, package_type='lite')
             historical = Path(root) / 'shards' / str(uuid.uuid4()) / (str(day) + '.json')
             historical.parent.mkdir(parents=True)
             old_metrics = dict.fromkeys(sorted(METRICS - CLASSIFIED_COUNTERS), 0)
@@ -185,7 +191,7 @@ class TelemetryApiContractTests(unittest.TestCase):
                 legacy, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
             store._save(state)
             self.assertEqual(store.snapshots(), [legacy])
-            collector = LocalAnalytics(root, '0.5.3-dev', storage_root=Path(root) / 'shards', count_start=False)
+            collector = LocalAnalytics(root, '0.6.2', storage_root=Path(root) / 'shards', count_start=False)
             for mode in ('fast', 'balanced', 'accurate', 'custom'):
                 collector.asr_segment(2500, True, False, mode)
             for provider in ('google', 'openai_compatible'):
@@ -200,9 +206,12 @@ class TelemetryApiContractTests(unittest.TestCase):
             self.assertEqual(current['metrics']['api_translation_failed_timeout'], 2)
             # Exercise another run of the real client on the same durable identity.
             self.assertTrue(store.acknowledge(current))
-            collector = LocalAnalytics(root, '0.5.3-dev', storage_root=Path(root) / 'shards',
+            collector = LocalAnalytics(root, '0.6.2', storage_root=Path(root) / 'shards',
                                        count_start=False, subtitle_modes=True, first_setup_day=str(day),
-                                       asr_devices=True)
+                                       asr_devices=True, english_setting=lambda: False)
+            collector.record_english_fast_path(True)
+            collector.record_english_fast_path(True, True)
+            collector.record_english_fast_path(False)
             for device in ('cpu', 'auto', 'cuda', 'cuda'):
                 collector.record_asr_device(device)
             for mode in ('classic', 'cinema', 'cinema', 'cinema', 'invalid'):
@@ -213,8 +222,10 @@ class TelemetryApiContractTests(unittest.TestCase):
             self.assertTrue(store.acknowledge(store.snapshots()[0]))
             store.language_usage = True
             store.asr_devices = True
+            store.english_fast_path = True
             subtitles = store.snapshots()[0]
             self.assertEqual(subtitles['asr_devices'], ['cpu', 'cuda'])
+            self.assertEqual(subtitles['english_fast_path'], {'enabled': True, 'used': True})
             self.assertEqual(subtitles['metrics']['first_run_setup_saved'], 1)
             basic_store = BasicStore(Path(root) / 'basic')
             state = basic_store.load()

@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from voxgo import network
 import urllib.request
 import zipfile
 from functools import lru_cache
@@ -205,7 +206,7 @@ def download_and_install_cuda_runtime(
     total = 0
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with network.urlopen(request, timeout=30) as response:
             total = int(response.headers.get("Content-Length") or 0)
             with part_path.open("wb") as output:
                 while True:

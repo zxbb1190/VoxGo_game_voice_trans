@@ -3,7 +3,7 @@
 from typing import List, Optional
 from dataclasses import replace
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -23,6 +23,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from voxgo.ui.proxy_settings import ProxyPanel
 from voxgo.app_info import APP_NAME, APP_VERSION, APP_WEBSITE, GITHUB_URL
 from voxgo.audio.capture import (
     AudioConfig,
@@ -319,6 +320,10 @@ class SettingsDialog(QDialog):
         translation_form.addRow(self.local_model_panel)
         self._refresh_translation_provider_ui()
 
+        self.proxy_panel = ProxyPanel(self.translation_config, self._ui_language)
+        translation_form.addRow(self.proxy_panel)
+        self.proxy_panel.changed.connect(self._preview)
+
     def _init_speech_controls(self, audio_form, advanced_form):
         self.model_download_source_combo = QComboBox()
         self.model_download_source_combo.setToolTip(_tr(self._ui_language, "lite 包首次运行会下载 Whisper 模型；大陆网络推荐 ModelScope 国内源", "The Lite package downloads Whisper on first use; ModelScope is recommended in mainland China"))
@@ -372,6 +377,15 @@ class SettingsDialog(QDialog):
         self._fill_whisper_devices()
         self.whisper_device_combo.currentIndexChanged.connect(self._recognition_device_changed)
         audio_form.addRow(_tr(self._ui_language, "识别设备", "Recognition Device"), self.whisper_device_combo)
+        self.gpu_warning = QLabel()
+        self.gpu_warning.setWordWrap(True)
+        self.gpu_warning.setStyleSheet("color: #cb3434; font-weight: 600;")
+        self.gpu_warning.hide()
+        audio_form.addRow(self.gpu_warning)
+        self.gpu_warning_timer = QTimer(self)
+        self.gpu_warning_timer.setSingleShot(True)
+        self.gpu_warning_timer.setInterval(6000)
+        self.gpu_warning_timer.timeout.connect(self.gpu_warning.hide)
 
         self.cpu_threads_spin = QSpinBox()
         self.cpu_threads_spin.setRange(1, MAX_CPU_THREADS)
@@ -705,6 +719,7 @@ class SettingsDialog(QDialog):
         self.app_config.language = normalize_ui_language(self.ui_language_combo.currentData())
         self._ui_language = self.app_config.language
         set_qt_ui_language(self._ui_language)
+        self.proxy_panel.set_language(self._ui_language)
         if hasattr(self, 'privacy_notice'):
             from voxgo.analytics.consent import telemetry_title, telemetry_summary
             self.privacy_title.setText(_tr(self._ui_language, telemetry_title(False), telemetry_title(True)))
@@ -841,12 +856,21 @@ class SettingsDialog(QDialog):
         self.device_hint.setVisible(bool(hint))
 
     def _recognition_device_changed(self):
+        requested = self.whisper_device_combo.currentData()
+        self.gpu_warning_timer.stop()
+        self.gpu_warning.hide()
         self.refresh_recognition_controls(device_changed=True)
-        self._preview()
+        applied = self._preview()
         # CUDA can be rejected by the application, e.g. on an AMD adapter.
         if self.whisper_device_combo.currentData() != self.whisper_config.device:
             self._fill_whisper_devices()
             self._fill_latency_modes()
+            if applied and requested == "cuda":
+                self.gpu_warning.setText(_tr(self._ui_language,
+                    "GPU 识别不可用：未检测到支持 CUDA 的 NVIDIA 显卡。已保留原识别设备。",
+                    "GPU recognition is unavailable. No CUDA-capable NVIDIA GPU was detected. Your previous device is still selected."))
+                self.gpu_warning.show()
+                self.gpu_warning_timer.start()
 
     def _latency_mode_changed(self, *args):
         self.audio_config.latency_mode = normalize_latency_mode(self.latency_mode_combo.currentData())
@@ -1272,7 +1296,7 @@ class SettingsDialog(QDialog):
 
     def _preview(self, *args):
         if not self._collect_hotkey_values():
-            return
+            return False
         self._collect_values()
         self.settings_changed.emit(
             self.overlay_config,
@@ -1283,6 +1307,7 @@ class SettingsDialog(QDialog):
             self.app_config,
             self.update_config,
         )
+        return True
 
     def _collect_values(self):
         self.audio_source_selector.collect()
@@ -1299,6 +1324,7 @@ class SettingsDialog(QDialog):
         self.translation_config.provider = normalize_translation_provider(self.provider_combo.currentData())
         self.translation_config.api_key = self.api_key_input.text().strip()
         self.translation_config.model = self.model_input.text().strip() or self.translation_config.model
+        self.proxy_panel.collect(self.translation_config)
         self.translation_config.endpoint = self.endpoint_input.text().strip() or self.translation_config.endpoint
         self.whisper_config.device = _normalize_whisper_device(self.whisper_device_combo.currentData())
         self.whisper_config.cpu_threads = self.cpu_threads_spin.value()
