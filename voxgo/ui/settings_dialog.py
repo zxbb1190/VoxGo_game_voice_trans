@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import (
 )
 
 from voxgo.ui.proxy_settings import ProxyPanel
+from voxgo.ui.translation_status import ProbeStatus, PerformancePanel
 from voxgo.app_info import APP_NAME, APP_VERSION, APP_WEBSITE, GITHUB_URL
 from voxgo.audio.capture import (
     AudioConfig,
@@ -296,8 +297,8 @@ class SettingsDialog(QDialog):
         self.translation_test_button = QPushButton(_tr(self._ui_language, "测试翻译", "Test Translation"))
         self.translation_test_label = QLabel(_tr(
             self._ui_language,
-            "会发送一句测试文本；每次点击只调用一次接口，结束后按钮会短暂冷却。",
-            "Sends one test sentence; each click makes one request and then briefly cools down.",
+            "仅测试一句文本。实际收音与出字幕请在帮助与反馈中检测。",
+            "Tests one sentence. Check live audio and subtitles in Help & Feedback.",
         ))
         self.translation_test_label.setWordWrap(True)
         self.translation_test_button.clicked.connect(self._test_translation)
@@ -323,6 +324,11 @@ class SettingsDialog(QDialog):
         self.proxy_panel = ProxyPanel(self.translation_config, self._ui_language)
         translation_form.addRow(self.proxy_panel)
         self.proxy_panel.changed.connect(self._preview)
+        self._probe = ProbeStatus(self.translation_test_label, self, (
+            self.provider_combo.currentIndexChanged, self.api_key_input.textChanged,
+            self.model_input.textChanged, self.endpoint_input.textChanged,
+            self.proxy_panel.mode.currentIndexChanged, self.proxy_panel.host.textChanged,
+            self.proxy_panel.port.valueChanged))
 
     def _init_speech_controls(self, audio_form, advanced_form):
         self.model_download_source_combo = QComboBox()
@@ -527,6 +533,8 @@ class SettingsDialog(QDialog):
         self.toggle_lock_input = HotkeyCaptureEdit(getattr(self.hotkey_config, "toggle_lock", ""), ui_language=self._ui_language)
         self.toggle_compact_input = HotkeyCaptureEdit(getattr(self.hotkey_config, "toggle_compact", ""), ui_language=self._ui_language)
         self.toggle_display_mode_input = HotkeyCaptureEdit(self.hotkey_config.toggle_display_mode, ui_language=self._ui_language)
+        self.hold_history_input = HotkeyCaptureEdit(self.hotkey_config.hold_history, ui_language=self._ui_language)
+        self.hold_history_input.hotkey_changed.connect(self._hotkeys_changed)
         self.toggle_overlay_input.hotkey_changed.connect(self._hotkeys_changed)
         self.toggle_translation_input.hotkey_changed.connect(self._hotkeys_changed)
         self.clear_history_input.hotkey_changed.connect(self._hotkeys_changed)
@@ -539,6 +547,7 @@ class SettingsDialog(QDialog):
         hotkey_form.addRow(_tr(self._ui_language, "锁定/解锁", "Lock / Unlock"), self.toggle_lock_input)
         hotkey_form.addRow(_tr(self._ui_language, "紧凑模式", "Compact Mode"), self.toggle_compact_input)
         hotkey_form.addRow(_tr(self._ui_language, "切换字幕模式", "Switch subtitle mode"), self.toggle_display_mode_input)
+        hotkey_form.addRow(_tr(self._ui_language, "按住回看字幕", "Hold for subtitle history"), self.hold_history_input)
         self.hotkey_conflict_label = QLabel()
         self.hotkey_conflict_label.setWordWrap(True)
         self.hotkey_conflict_label.setStyleSheet('color: #EAB86A;')
@@ -625,6 +634,8 @@ class SettingsDialog(QDialog):
             "If subtitles are missing or translation fails, check models, audio, recognition, translation and display. Play speech during the check; settings will not change automatically."))
         detection_hint.setWordWrap(True)
         feedback_form.addRow(detection_hint)
+        self.performance_panel = PerformancePanel(self)
+        feedback_form.addRow(self.performance_panel)
         diagnostics_button = QPushButton(_tr(self._ui_language, "预览并复制诊断信息", "Preview and Copy Diagnostics"))
         diagnostics_button.clicked.connect(self._open_feedback_dialog)
         feedback_form.addRow(diagnostics_button)
@@ -755,6 +766,7 @@ class SettingsDialog(QDialog):
             self.audio_test_panel.stop_test()
         if self._translation_test_runner:
             self._translation_test_runner.cancel()
+            self._probe.timer.stop()
         super().done(result)
 
     def _fill_audio_devices(self):
@@ -1037,7 +1049,7 @@ class SettingsDialog(QDialog):
             self.provider_hint.setVisible(bool(notice) or provider == "local")
         if hasattr(self, "translation_test_button"):
             error = translation_direction_error(provider, notice_config.source_lang, notice_config.target_lang)
-            self.translation_test_button.setEnabled(not error)
+            self.translation_test_button.setEnabled(not error and self._translation_test_runner is None)
             self.translation_test_button.setToolTip(notice if error else "")
         self._refresh_english_fast_path_ui()
 
@@ -1208,6 +1220,7 @@ class SettingsDialog(QDialog):
             "正在测试翻译接口...",
             "Testing the translation endpoint...",
         ))
+        self._probe.start(self.translation_config)
         self._translation_test_runner = TranslationTestRunner(
             self.translation_config,
             self._handle_translation_test_result,
@@ -1216,9 +1229,8 @@ class SettingsDialog(QDialog):
         self._translation_test_runner.start()
 
     def _handle_translation_test_result(self, ok: bool, message: str):
-        prefix = _tr(self._ui_language, "成功", "Success") if ok else _tr(self._ui_language, "失败", "Failed")
-        separator = ": " if uses_english_source(self._ui_language) else "："
-        self.translation_test_label.setText(f"{prefix}{separator}{localize_text(self._ui_language, message)}")
+        self._probe.finish(ok, message)
+        self._translation_test_runner = None
         _start_button_cooldown(
             self.translation_test_button,
             _tr(self._ui_language, "测试翻译", "Test Translation"),

@@ -84,8 +84,8 @@ class AudioSourceSelector(QWidget):
         self.refresh_button.setVisible(selected)
         self.hint.setVisible(selected)
         self.hint.setText(localize_text(self.language, support_error()) or self.tr_text(
-            "包含该应用的子进程。退出后暂停收音，请重新选择；不会改录其他应用。",
-            "Includes child processes. Capture pauses when the app exits; select it again. Other apps stay excluded."))
+            "包含子进程。应用重启后自动重连，同一路径有多个实例时请手动选择。",
+            "Includes child processes. Reconnects after restart. Select manually if multiple instances match."))
         self.apps.setEnabled(not support_error())
 
     def _changed(self):

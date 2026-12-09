@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
 )
 
 from voxgo.ui.proxy_settings import ProxyPanel
+from voxgo.ui.translation_status import ProbeStatus
 from voxgo.app_info import APP_VERSION
 from voxgo.audio.capture import AudioConfig
 from voxgo.i18n import UI_LANGUAGE_OPTIONS, UI_LANGUAGE_ZH, uses_english_source, normalize_ui_language, localized_output, localize_text, set_qt_ui_language
@@ -250,7 +251,8 @@ def _build_help_text(hotkeys: HotkeyConfig, ui_language: str = UI_LANGUAGE_ZH) -
             f"{_hotkey_label_for_ui(hotkeys.clear_history, ui_language)}: Clear subtitles\n"
             f"{_hotkey_label_for_ui(getattr(hotkeys, 'toggle_lock', ''), ui_language)}: Lock/unlock overlay\n"
             f"{_hotkey_label_for_ui(getattr(hotkeys, 'toggle_compact', ''), ui_language)}: Toggle compact mode\n"
-            f"{_hotkey_label_for_ui(hotkeys.toggle_display_mode, ui_language)}: " + _tr(ui_language, "切换字幕模式", "Switch subtitle mode") + "\n\n"
+            f"{_hotkey_label_for_ui(hotkeys.toggle_display_mode, ui_language)}: " + _tr(ui_language, "切换字幕模式", "Switch subtitle mode") + "\n"
+            f"{_hotkey_label_for_ui(hotkeys.hold_history, ui_language)}: " + _tr(ui_language, "按住回看字幕", "Hold for subtitle history") + "\n\n"
             "System tray\n"
             "The tray icon can show/hide the overlay, pause/resume, clear subtitles, toggle compact mode, open settings, and quit.\n"
             "If a game covers the overlay or the overlay is hidden, use the tray icon or hotkeys."
@@ -267,7 +269,8 @@ def _build_help_text(hotkeys: HotkeyConfig, ui_language: str = UI_LANGUAGE_ZH) -
         f"{_hotkey_label(hotkeys.clear_history)}：清空字幕\n"
         f"{_hotkey_label(getattr(hotkeys, 'toggle_lock', ''))}：锁定/解锁浮窗\n"
         f"{_hotkey_label(getattr(hotkeys, 'toggle_compact', ''))}：切换紧凑模式\n"
-        f"{_hotkey_label(hotkeys.toggle_display_mode)}：切换字幕模式\n\n"
+        f"{_hotkey_label(hotkeys.toggle_display_mode)}：切换字幕模式\n"
+        f"{_hotkey_label(hotkeys.hold_history)}：按住回看字幕\n\n"
         "系统托盘\n"
         "任务栏托盘图标可以显示/隐藏浮窗、暂停/恢复、清空字幕、切换紧凑模式、打开设置和退出。\n"
         "如果游戏遮住浮窗或浮窗被隐藏，优先从托盘或快捷键控制。"
@@ -432,6 +435,11 @@ class FirstRunWizard(QDialog):
         self.wizard_translation_test_button = QPushButton()
         self.wizard_translation_test_label = QLabel()
         self.wizard_translation_test_label.setWordWrap(True)
+        self._probe = ProbeStatus(self.wizard_translation_test_label, self, (
+            self.wizard_provider_combo.currentIndexChanged, self.wizard_api_key_input.textChanged,
+            self.wizard_model_input.textChanged, self.wizard_endpoint_input.textChanged,
+            self.proxy_panel.mode.currentIndexChanged, self.proxy_panel.host.textChanged,
+            self.proxy_panel.port.valueChanged))
         self.wizard_translation_test_button.clicked.connect(self._test_translation)
         test_row.addWidget(self.wizard_translation_test_button)
         test_row.addWidget(self.wizard_translation_test_label, 1)
@@ -584,8 +592,8 @@ class FirstRunWizard(QDialog):
         self.wizard_translation_test_button.setText(_tr(language, "测试 API Key", "Test API Key"))
         self.wizard_translation_test_label.setText(_tr(
             language,
-            "会发送一句测试文本；每次点击只调用一次接口，结束后按钮会短暂冷却。",
-            "Sends one test sentence per click. The button briefly cools down after the request.",
+            "仅测试一句文本。实际收音与出字幕请在帮助与反馈中检测。",
+            "Tests one sentence. Check live audio and subtitles in Help & Feedback.",
         ))
 
         self.wizard_audio_title.setText(_tr(language, "再确认能听到游戏声音", "Check Your Game Audio"))
@@ -742,6 +750,7 @@ class FirstRunWizard(QDialog):
             "正在测试翻译接口...",
             "Testing the translation endpoint...",
         ))
+        self._probe.start(self.translation_config)
         self._translation_test_runner = TranslationTestRunner(
             self.translation_config,
             self._handle_translation_test_result,
@@ -750,9 +759,8 @@ class FirstRunWizard(QDialog):
         self._translation_test_runner.start()
 
     def _handle_translation_test_result(self, ok: bool, message: str):
-        prefix = _tr(self._ui_language, "成功", "Success") if ok else _tr(self._ui_language, "失败", "Failed")
-        separator = ": " if uses_english_source(self._ui_language) else "："
-        self.wizard_translation_test_label.setText(f"{prefix}{separator}{localize_text(self._ui_language, message)}")
+        self._probe.finish(ok, message)
+        self._translation_test_runner = None
         _start_button_cooldown(
             self.wizard_translation_test_button,
             _tr(self._ui_language, "测试翻译", "Test Translation") if self.translation_config.provider == "local" else _tr(self._ui_language, "测试 API Key", "Test API Key"),
@@ -871,4 +879,5 @@ class FirstRunWizard(QDialog):
             self.wizard_audio_test_panel.stop_test()
         if self._translation_test_runner:
             self._translation_test_runner.cancel()
+            self._probe.timer.stop()
         super().done(result)

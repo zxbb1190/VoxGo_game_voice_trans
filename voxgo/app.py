@@ -647,7 +647,7 @@ class VoxGoApp:
                 logger.info("更新浮窗翻译")
                 self._overlay.update_translation(event.trace_id, translated, copyable=True)
 
-        if self._mobile.server:
+        if self._mobile.server and not is_notice:
             from voxgo.ui.chinese_text import recognition_display_text
             self._broadcast_to_mobile(recognition_display_text(event.original, event.source_lang), translated)
 
@@ -828,6 +828,7 @@ class VoxGoApp:
                 "toggle_lock": self._toggle_lock,
                 "toggle_compact": self._toggle_compact_mode,
                 "toggle_display_mode": self._toggle_display_mode,
+                "hold_history": self._hold_history,
             },
         )
 
@@ -899,6 +900,10 @@ class VoxGoApp:
             logger.info("触发热键: 切换紧凑浮窗")
             self._overlay._signals.toggle_compact.emit()
             self._sync_tray_state()
+
+    def _hold_history(self):
+        if self._overlay and not self._stopping:
+            self._overlay._signals.hold_history.emit(self.config.hotkeys.hold_history)
 
     def _toggle_display_mode(self):
         if self._overlay:
@@ -1564,9 +1569,9 @@ class VoxGoApp:
         if not trace:
             return
         trace.overlay_updated_at = time.time()
-        if trace.voice_end_monotonic:
-            self._visible_latency.await_paint(item_id, trace.voice_end_monotonic)
         self._last_latency_summary = trace.summary_ms()
+        if trace.voice_end_monotonic:
+            self._visible_latency.await_paint(item_id, trace.voice_end_monotonic, self._last_latency_summary)
         if getattr(self.config.debug, "enabled", False):
             logger.info(
                 "[延迟] item={} wait={}ms recognition={}ms translation={}ms overlay={}ms total={}ms mode={} labels={} model={} device={} compute={} threads={} fast_path={}/{}",
@@ -1592,7 +1597,8 @@ class VoxGoApp:
             logger.info("[延迟] item={} voice_to_paint={}ms", item_id, elapsed)
 
     def _get_last_latency_summary(self) -> dict:
-        return {**(self._last_latency_summary or {}), **self._visible_latency.summary()}
+        return {**(self._visible_latency.last_painted_stages or self._last_latency_summary or {}),
+                **self._visible_latency.summary()}
 
     def _broadcast_to_mobile(self, original: str, translated: str):
         self._mobile.broadcast_translation(original, translated)

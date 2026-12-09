@@ -60,6 +60,8 @@ from voxgo.ui.qr_widget import QrCodeWidget
 from voxgo.ui.settings_dialog import SettingsDialog
 from voxgo.config.models import normalize_overlay_display
 from voxgo.ui.cinema_subtitles import CinemaSubtitles
+from voxgo.ui.subtitle_history import SubtitleHistory
+from voxgo.ui.translation_status import failure_hint, safe_detail
 from voxgo.ui.overlay_presentation import OverlayPresentation
 from voxgo.ui.widgets import (
     OverlayLockButton,
@@ -120,6 +122,7 @@ class OverlaySignals(QObject):
     toggle_lock = pyqtSignal()
     toggle_compact = pyqtSignal()
     toggle_display_mode = pyqtSignal()
+    hold_history = pyqtSignal(str)
     settings_changed = pyqtSignal(object, object, object, object, object, object, object)
     refresh_audio_devices = pyqtSignal()
     update_checking = pyqtSignal(bool)
@@ -194,6 +197,11 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._on_overlay_updated = on_overlay_updated
         self._translations: deque = deque(maxlen=self.config.max_lines)
         self._signals = OverlaySignals()
+        self._history = SubtitleHistory(self)
+        self._pending_history = {}
+        self._result_sequence = -1
+        self._error_detail = ''
+        self._error_count = 0
         self._dragging = False
         self._drag_pos = None
         self._resizing = False
@@ -445,6 +453,15 @@ class GameOverlay(OverlayPresentation, QWidget):
             self._subtitle_rows.append(row)
             self._copy_buttons.append(copy_button)
 
+        self._problem_button = QToolButton()
+        self._problem_button.setCursor(Qt.PointingHandCursor)
+        self._problem_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self._problem_button.setStyleSheet(
+            'QToolButton {color:#ffe0a0; background:rgba(51,43,29,235); border-radius:5px; padding:5px;}'
+            'QToolButton:hover {background:#58482d;}')
+        self._problem_button.clicked.connect(self._show_translation_problem)
+        self._layout.addWidget(self._problem_button)
+        self._problem_button.hide()
         self._cinema_notice = QLabel()
         self._cinema_notice.setWordWrap(True)
         self._cinema_notice.setTextFormat(Qt.PlainText)
@@ -1393,6 +1410,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._signals.update_translation.connect(self._update_translation)
         self._signals.remove_translation.connect(self._remove_translation)
         self._signals.model_preparation_progress.connect(self._model_preparation_status.set_progress)
+        self._signals.hold_history.connect(self._history.hold)
         self._signals.clear_history.connect(self._clear_history)
         self._signals.toggle_visibility.connect(self._toggle_visibility)
         self._signals.toggle_lock.connect(self._toggle_lock)
@@ -1433,6 +1451,13 @@ class GameOverlay(OverlayPresentation, QWidget):
     def _append_translation_item(self, item: TranslationItem):
         self._subtitle_sequence += 1
         item.sequence = self._subtitle_sequence
+        if item.item_id:
+            self._pending_history[item.item_id] = item
+            if len(self._pending_history) > 32:
+                self._pending_history.pop(next(iter(self._pending_history)))
+            for old in list(self._translations):
+                if getattr(old, 'failed', False):
+                    self._translations.remove(old)
         self._translations.append(item)
 
         # 更新标签显示
@@ -1445,14 +1470,57 @@ class GameOverlay(OverlayPresentation, QWidget):
             if oldest.fade_start is None:
                 oldest.start_fade()
 
+    def _show_translation_problem(self):
+        if not self._error_detail or self._is_locked():
+            return
+        self._reopen_settings_at(1)
+        if self._settings_dialog and not self._settings_dialog._probe.timer.isActive():
+            label = self._settings_dialog.translation_test_label
+            label.setTextFormat(Qt.PlainText)
+            label.setText(self._problem_button.toolTip() + '\n' + self._error_detail)
+
+    def _reset_problem(self):
+        self._problem_button.hide()
+        self._problem_button.setToolTip('')
+        self._error_count = 0
+        self._error_detail = ''
+
+    def _record_result(self, item):
+        if item.copyable:
+            self._history.remember(item)
+        if item.sequence < self._result_sequence:
+            return
+        self._result_sequence = item.sequence
+        if not getattr(item, 'failed', False):
+            self._reset_problem()
+            return
+        self._error_count += 1
+        language = self._ui_language()
+        detail = localize_text(language, item.translated)
+        key = self.translation_config.api_key
+        self._error_detail = safe_detail(detail.replace(key, '***') if key else detail)
+        title = _tr(language, '翻译异常', 'Translation issue')
+        link = _tr(language, '查看详情', 'Details')
+        count = f' ×{self._error_count}' if self._error_count > 1 else ''
+        self._problem_button.setText(f'⚠  {title}{count}   ·   {link}  ›')
+        self._problem_button.setToolTip(failure_hint(language, item.translated))
+        self._problem_button.show()
+
     def _update_translation(self, item_id: str, translated: str, copyable: bool = False):
         """更新已有翻译内容，避免慢翻译显示到下一条上。"""
+        pending = self._pending_history.pop(item_id, None)
+        if pending and pending not in self._translations and copyable and translated.strip():
+            # A slow result can still be reviewed without rewinding the live cue.
+            pending.translated = translated
+            self._history.remember(pending)
         for item in self._translations:
             if item.item_id == item_id:
                 item.translated = translated
                 item.copyable = bool(copyable) and bool(translated.strip())
                 item.fade_start = None
                 item.timestamp = time.time()
+                item.failed = not item.copyable and translated.startswith(('[翻译', '[未翻译]'))
+                self._record_result(item)
                 if item.copyable:
                     accepted = self._cinema_view.timeline.offer(item.sequence, item.item_id, item.original, item.translated)
                     if accepted:
@@ -1460,8 +1528,13 @@ class GameOverlay(OverlayPresentation, QWidget):
                         self._cinema_translation = item
                         self._cinema_problem = ''
                 elif item.sequence >= self._cinema_view.timeline.latest_sequence:
-                    self._cinema_problem = localize_text(self._ui_language(), translated)[:500]
+                    self._cinema_problem = '' if item.failed else localize_text(self._ui_language(), translated)[:500]
                     self._cinema_view.timeline.remove(item_id)
+                if item.failed:
+                    # Keep the most recent failed source line only, even for reordered replies.
+                    failed = [x for x in self._translations if getattr(x, 'failed', False)]
+                    for older in failed[:-1]:
+                        self._translations.remove(older)
                 self._refresh_labels()
                 if item.copyable and self.isVisible() and not self.is_cinema():
                     self.subtitle_presented.emit(item_id)
@@ -1477,6 +1550,7 @@ class GameOverlay(OverlayPresentation, QWidget):
             self.subtitle_mode_used.emit(mode)
 
     def _remove_translation(self, item_id: str):
+        self._pending_history.pop(item_id, None)
         self._cinema_view.timeline.remove(item_id)
         if self._cinema_translation and self._cinema_translation.item_id == item_id:
             self._cinema_translation = None
@@ -1578,6 +1652,9 @@ class GameOverlay(OverlayPresentation, QWidget):
         main_color = self._rgba_css(self.config.text_color, opacity)
         original_color = self._rgba_css(self.config.original_text_color, opacity * 0.92)
         family = self._escape(self.config.font_family).replace('"', "&quot;")
+        if getattr(item, 'failed', False):
+            return (f'<div style="font-size:{max(11, self.config.font_size - 2)}px; '
+                    f'color:{original_color};">{original}</div>')
         if self.config.show_original:
             return (
                 f'<div style="font-family:&quot;{family}&quot;; font-size:{self.config.font_size}px; '
@@ -1624,6 +1701,9 @@ class GameOverlay(OverlayPresentation, QWidget):
     def _clear_history(self):
         """清除翻译历史"""
         self._translations.clear()
+        self._history.clear()
+        self._pending_history.clear()
+        self._reset_problem()
         self._cinema_view.timeline.clear()
         self._cinema_translation = None
         self._cinema_problem = ''
@@ -1768,6 +1848,7 @@ class GameOverlay(OverlayPresentation, QWidget):
                 self.subtitle_presented.emit(item.item_id)
 
     def hideEvent(self, event):
+        self._history.hide()
         self._stop_cinema_hover()
         if hasattr(self, "_lock_button"):
             self._lock_button.hide()

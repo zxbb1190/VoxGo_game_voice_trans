@@ -187,7 +187,10 @@ def local_phrase_cache_lookup(text: str, source_lang: str, target_lang: str, con
     key = _normalize_phrase_key(text, source)
     if not key:
         return ""
-    return phrases.get(key, "")
+    if key in phrases:
+        return phrases[key]
+    from .glossary import game_phrase
+    return game_phrase(text, source, target)
 
 
 def _merged_phrase_cache(custom_cache) -> dict:

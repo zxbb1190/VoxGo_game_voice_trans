@@ -6,6 +6,7 @@ HOTKEY_ACTIONS = (
     ('toggle_lock', '锁定/解锁', 'Lock / Unlock'),
     ('toggle_compact', '紧凑模式', 'Compact Mode'),
     ('toggle_display_mode', '切换字幕模式', 'Switch subtitle mode'),
+    ('hold_history', '按住回看字幕', 'Hold for subtitle history'),
 )
 
 

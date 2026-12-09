@@ -552,6 +552,7 @@ def serialize_user_settings(config: AppConfig) -> dict:
             "toggle_lock": config.hotkeys.toggle_lock,
             "toggle_compact": config.hotkeys.toggle_compact,
             "toggle_display_mode": config.hotkeys.toggle_display_mode,
+            "hold_history": config.hotkeys.hold_history,
         },
         "whisper": {
             "multilingual_asr_strategy": "legacy",

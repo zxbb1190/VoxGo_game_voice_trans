@@ -151,6 +151,8 @@ class OverlayPresentation:
         else:
             self._refresh_language_notice()
         notice = _tr(self._ui_language(), '翻译已暂停', 'Translation paused') if self._paused else self._cinema_problem
+        if self._source_attention and not notice:
+            notice = self._source_status.text()
         self._cinema_notice.setText(notice)
         self._cinema_notice.setVisible(cinema and bool(self._cinema_notice.text()))
         if cinema:
@@ -161,8 +163,9 @@ class OverlayPresentation:
         self.update()
 
     def set_source_status(self, text, attention=False):
+        changed = self._source_status.text() != text
         self._source_status.setText(text)
-        if self._source_attention != bool(attention):
+        if self._source_attention != bool(attention) or (changed and attention):
             self._source_attention = bool(attention)
             self._refresh_display_controls()
 

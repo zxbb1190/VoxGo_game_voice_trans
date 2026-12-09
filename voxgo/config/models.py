@@ -95,6 +95,7 @@ class HotkeyConfig:
     toggle_lock: str = ""
     toggle_compact: str = ""
     toggle_display_mode: str = "ctrl+alt+m"
+    hold_history: str = "ctrl+alt+h"
 
 
 @dataclass

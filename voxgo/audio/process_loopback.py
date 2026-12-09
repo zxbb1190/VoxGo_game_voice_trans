@@ -79,6 +79,10 @@ def list_applications():
     return sorted(found.values(), key=lambda item: (item["path"].lower(), item["pid"]))
 
 
+class ProcessUnavailable(RuntimeError):
+    """A saved identity is gone or cannot be selected unambiguously."""
+
+
 def resolve_target(config):
     path = str(config.process_path or "").casefold()
     if not path:
@@ -89,10 +93,10 @@ def resolve_target(config):
         if (identity and identity["path"].casefold() == path
                 and int(config.process_started or 0) == identity["started"]):
             return identity
-        raise RuntimeError("The selected application exited. Select it again in Settings.")
+        raise ProcessUnavailable("Waiting for the selected application to restart.")
     matches = [app for app in list_applications() if app["path"].casefold() == path]
     if len(matches) != 1:
-        raise RuntimeError("Start the selected application and select it again in Settings.")
+        raise ProcessUnavailable("Waiting for the selected application to restart.")
     return matches[0]
 
 

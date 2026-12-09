@@ -129,6 +129,52 @@ def _chinese_commands(text):
     return split(0, []) if len(compact) <= 160 else None
 
 
+# Match a complete utterance only. In particular, never split a longer sentence
+# on commas and blindly translate a clause that may be negated or quoted.
+_GAME_EN = {
+    "i can revive you behind cover": "我可以在掩体后面救你",
+    "enemy mid watch the angle": "中路有人，注意架角",
+    "plant the spike after the smoke": "封烟后下包",
+    "watch flank someone is behind us": "注意侧翼，我们身后有人",
+}
+_GAME_ZH = {
+    "别开门我还在读条": "Don't open the door. I'm still channeling.",
+    "等我的大招好了再push": "Wait for my ultimate to be ready before pushing.",
+    "开discord我听不见你": "Open Discord. I can't hear you.",
+}
+_SMALL_NUMBERS = dict(zip('一二三四五六七八九十', range(1, 11)))
+
+
+def game_phrase(text, source, target):
+    if not text or any(mark in text for mark in ('?', '？', '吗', '么', '“', '”', '"', '‘', '「', '」')):
+        return ''
+    key = _key(text)
+    if (source, target) == ('en', 'zh'):
+        if re.fullmatch(r"(?:(?:i am|i['’]m) )?reloading (?:please )?cover me", key):
+            return "我在换弹，掩护我"
+        if match := re.fullmatch(r"rotate to ([abc])(?: site)?( now)?", key):
+            return ("现在" if match[2] else "") + "转" + match[1].upper() + "点"
+        if match := re.fullmatch(r"they are rotating from ([abc]) toward the central lane", key):
+            return "他们正从" + match[1].upper() + "点转向中路"
+        if match := re.fullmatch(r"(one|[0-9]{1,4}) hp play safe", key):
+            return "只剩" + ("一" if match[1] in ("one", "1") else match[1]) + "滴血，稳一点"
+        if match := re.fullmatch(r"i cracked the shield on the (left|right)", key):
+            return "我打碎了" + ("左" if match[1] == "left" else "右") + "边的护盾"
+        if match := re.fullmatch(r"(two|three|four|five|[2-9]) players moving (north|south|east|west) across mid", key):
+            count = {"two":"两", "three":"三", "four":"四", "five":"五"}.get(match[1], match[1])
+            direction = {"north":"北", "south":"南", "east":"东", "west":"西"}[match[2]]
+            return f"{count}名玩家正穿过中路往{direction}走"
+        return _GAME_EN.get(key, '')
+    if (source, target) == ('zh', 'en'):
+        if match := re.fullmatch(r"(?:我的\s*hp|我(?:的)?血量)\s*只剩\s*([0-9]{1,4}|[一二三四五六七八九十])\s*点(?:了)?", key):
+            return f"I only have {_SMALL_NUMBERS.get(match[1], match[1])} HP left."
+        if match := re.fullmatch(r"差([2-9]|[两二三四五六七八九十])分\s*先守住中路", key):
+            points = _SMALL_NUMBERS.get(match[1], "2" if match[1] == "两" else match[1])
+            return f"We're {points} points short. Hold mid first."
+        return _GAME_ZH.get(key.replace(' ', ''), '')
+    return ''
+
+
 def preprocess(text, source, target):
     """Return a safe translation plan. Inputs outside en↔zh pass unchanged."""
     text = text or ""
@@ -143,7 +189,7 @@ def preprocess(text, source, target):
     else:
         return GlossaryPlan(text)
     key = _key(text).replace(" ", "") if source == "zh" else _key(text)
-    answer = special.get(key) or table.get(key)
+    answer = special.get(key) or table.get(key) or game_phrase(text, source, target)
     if answer:
         return GlossaryPlan(text, ((text, answer),), answer)
     if source == "zh":

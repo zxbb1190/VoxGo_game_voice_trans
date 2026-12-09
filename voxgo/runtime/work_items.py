@@ -69,18 +69,20 @@ class VisibleSubtitleLatency:
     def __init__(self):
         self.pending = {}
         self.samples = deque(maxlen=128)
+        self.last_painted_stages = {}
 
-    def await_paint(self, item_id, voice_end):
+    def await_paint(self, item_id, voice_end, stages=None):
         if voice_end > 0:
-            self.pending[item_id] = voice_end
+            self.pending[item_id] = (voice_end, dict(stages or {}))
             if len(self.pending) > self.samples.maxlen:
                 self.pending.pop(next(iter(self.pending)))
 
     def painted(self, item_id, now):
-        voice_end = self.pending.pop(item_id, None)
+        voice_end, stages = self.pending.pop(item_id, (None, {}))
         if voice_end is not None and now >= voice_end:
             elapsed = round((now - voice_end) * 1000)
             self.samples.append(elapsed)
+            self.last_painted_stages = stages
             return elapsed
 
     def summary(self):

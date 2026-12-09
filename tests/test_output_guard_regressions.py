@@ -150,7 +150,8 @@ class TranslationBoundaryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(owner._stats['translations'], 0)
             self.assertEqual(owner._stats['errors'], 1)
             self.assertFalse(runtime.analytics.translation_result.call_args.args[0])
-            owner._broadcast_to_mobile.assert_called_once_with('ordinary speech', item.translated)
+            # Provider diagnostics belong in local settings, never the phone's subtitle feed.
+            owner._broadcast_to_mobile.assert_not_called()
             self.assertNotIn('⁇', item.translated)
         finally:
             overlay._allow_close = True

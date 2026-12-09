@@ -333,7 +333,15 @@ class FirstSuccessController(QObject):
         if config.source_mode == "process":
             source = self.tr_text("仅应用：", "App only: ") + (name or ntpath.basename(config.process_path))
             if not capture:
-                source += self.tr_text(" · 已暂停，打开设置重新选择", " · Paused; reselect in settings")
+                state = getattr(audio, 'process_state', '')
+                if state == 'ambiguous':
+                    source += ' · ' + self.tr_text("多个实例，请在设置中选择", "Multiple instances. Select one in Settings.")
+                elif state == 'waiting':
+                    source += ' · ' + self.tr_text("等待应用重新启动", "Waiting for the selected application to restart.")
+                elif state == 'retrying':
+                    source += ' · ' + self.tr_text("正在重连应用音频", "Reconnecting to app audio")
+                else:
+                    source += self.tr_text(" · 已暂停，打开设置重新选择", " · Paused; reselect in settings")
         else:
             source = self.tr_text("音源：", "Source: ") + (name or self.tr_text("等待连接", "Waiting for connection"))
         self.app._overlay.set_source_status(source, attention=bool(not capture and (audio.last_error or config.source_mode == 'process')))

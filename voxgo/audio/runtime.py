@@ -43,6 +43,8 @@ class AudioRuntime:
         self._lock = threading.RLock()
         self._io_lock = threading.Lock()
         self._recovery_thread = None
+        self._process_thread = None
+        self.process_state = ""
         self._recovery_cancel = threading.Event()
         self._notices = queue.SimpleQueue()
         self._stopped = False
@@ -112,6 +114,7 @@ class AudioRuntime:
         with self._io_lock, self._lock:
             self._stopped = False
             self.last_error = ""
+            self.process_state = ""
             self._default_watch_stop.set()
             # A manual settings change supersedes an in-flight recovery.
             self._recovery_cancel = threading.Event()
@@ -146,6 +149,9 @@ class AudioRuntime:
                 self._needs_recovery = True
                 self._ensure_default_watch()
                 self._schedule_recovery(exc)
+                from voxgo.audio.process_loopback import ProcessUnavailable
+                if isinstance(exc, ProcessUnavailable) and self.process_state == "waiting":
+                    return
                 raise
             self._needs_recovery = False
             self._preferred_device = dict(self.capture.selected_device or {})
@@ -167,11 +173,20 @@ class AudioRuntime:
             if not self.last_error:
                 self.last_error = str(reason)
                 self._needs_recovery = False
-                self._notice("应用收音已暂停", "App capture paused", self.last_error, self.last_error)
                 with self._lock:
                     self._dispose_capture()
                 if self._on_source_lost:
                     self._on_source_lost()
+                config = self._config_getter().audio
+                from voxgo.audio.process_loopback import support_error
+                if not config.process_path or support_error() or self._stopped:
+                    self._notice("应用收音已暂停", "App capture paused", self.last_error, self.last_error)
+                    return
+                self.process_state = "waiting"
+                self._process_thread = threading.Thread(
+                    target=self._wait_for_process, args=(self._recovery_cancel, replace(config)),
+                    name="audio-process-reconnect", daemon=True)
+                self._process_thread.start()
             return
         self.last_error = str(reason)
         with self._lock:
@@ -191,6 +206,52 @@ class AudioRuntime:
             )
             self._recovery_thread.start()
             logger.warning("音频设备故障，开始自动恢复: {}", reason)
+
+    PROCESS_RETRY_SECONDS = 2.0
+
+    def _wait_for_process(self, cancel, snapshot):
+        from voxgo.audio.process_loopback import list_applications
+        path = snapshot.process_path.casefold()
+
+        def current():
+            config = self._config_getter().audio
+            return (not cancel.is_set() and cancel is self._recovery_cancel and not self._stopped
+                    and config.source_mode == "process" and config.process_path.casefold() == path)
+
+        while not cancel.wait(self.PROCESS_RETRY_SECONDS) and current():
+            try:
+                matches = [app for app in list_applications() if app["path"].casefold() == path]
+                if not matches:
+                    continue
+                if len(matches) > 1:
+                    with self._lock:
+                        if current():
+                            self.process_state = "ambiguous"
+                            self.last_error = ui_text(self._language(), "多个实例，请在设置中选择", "Multiple instances. Select one in Settings.")
+                    # Never guess, even if one of the two instances exits later.
+                    return
+                identity = matches[0]
+                config = replace(snapshot, process_id=identity["pid"], process_started=identity["started"])
+                with self._io_lock:
+                    if not current():
+                        return
+                    # ProcessAudioCapture verifies path, PID and start time again at activation.
+                    capture = self._make_capture(config)
+                    with self._lock:
+                        if not current():
+                            capture.stop()
+                            return
+                        self.capture = capture
+                        self.last_error = ""
+                        self.process_state = ""
+                        self._needs_recovery = False
+                        active = self._config_getter().audio
+                        active.process_id, active.process_started = config.process_id, config.process_started
+                    return
+            except Exception as exc:
+                if current():
+                    self.process_state = "retrying"
+                    self.last_error = str(exc)
 
     def _recovery_config(self):
         audio_config = replace(self._config_getter().audio)
@@ -301,7 +362,7 @@ class AudioRuntime:
         # Join outside every device/state lock so the watcher can finish its
         # current enumeration. A stuck driver is reported to shutdown instead
         # of being counted as a clean stop.
-        for worker in (self._recovery_thread, self._default_watch_thread):
+        for worker in (self._recovery_thread, self._default_watch_thread, self._process_thread):
             if worker and worker.is_alive() and worker is not threading.current_thread():
                 worker.join(timeout=2)
                 if worker.is_alive():

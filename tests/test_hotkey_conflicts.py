@@ -19,7 +19,8 @@ class HotkeyConflictTests(unittest.TestCase):
         with patch('voxgo.runtime.hotkeys.keyboard.add_hotkey', side_effect=lambda key, callback: key) as add:
             self.manager.setup(config, self.callbacks)
         self.assertIn(('ctrl+alt+m', self.callbacks['toggle_display_mode']), [call.args for call in add.call_args_list])
-        self.assertEqual(len(self.manager._handles), 4)
+        self.assertIn(('ctrl+alt+h', self.callbacks['hold_history']), [call.args for call in add.call_args_list])
+        self.assertEqual(len(self.manager._handles), 5)
         self.notify.assert_not_called()
 
     def test_existing_user_binding_wins_when_new_default_conflicts(self):
@@ -36,7 +37,7 @@ class HotkeyConflictTests(unittest.TestCase):
     def test_disabled_shortcut_is_not_registered(self):
         with patch('voxgo.runtime.hotkeys.keyboard.add_hotkey') as add:
             self.manager.setup(HotkeyConfig(toggle_display_mode=''), self.callbacks)
-        self.assertEqual(add.call_count, 3)
+        self.assertEqual(add.call_count, 4)
         self.notify.assert_not_called()
 
     def test_one_registration_failure_does_not_break_other_shortcuts_and_cleanup(self):
@@ -50,5 +51,5 @@ class HotkeyConflictTests(unittest.TestCase):
         self.notify.assert_called_once()
         with patch('voxgo.runtime.hotkeys.keyboard.remove_hotkey') as remove:
             self.manager.remove_all()
-        self.assertEqual(remove.call_count, 3)
+        self.assertEqual(remove.call_count, 4)
         self.assertEqual(self.manager._handles, [])
