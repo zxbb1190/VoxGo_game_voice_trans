@@ -94,7 +94,9 @@ assert.equal((await post(await resign(restored))).status,200);
 // A legacy upload and a release-authenticated upload have separate counters.
 const {randomBytes}=await import('node:crypto');
 const token=randomBytes(32).toString('base64url');
-env.OFFICIAL_TELEMETRY_DIGESTS={[`${current.app_version}/${current.package_type}`]:await digest(token)};
+db.sqlite.exec(readFileSync(join(root,'migrations','0014_release_credentials.sql'),'utf8'));
+db.sqlite.prepare("INSERT INTO telemetry_release_credentials(version,edition,fingerprint,run_id,source_sha) VALUES (?,?,?,'1','test')")
+  .run(current.app_version,current.package_type,await digest(token));
 env.OFFICIAL_TRAFFIC_LIMITER=allow;
 const official=await worker.fetch(new Request('https://api.voxgo.cn/official/v1/telemetry/sync',{
   method:'POST',headers:{'content-type':'application/json','CF-Connecting-IP':'192.0.2.1',authorization:'Bearer '+token},

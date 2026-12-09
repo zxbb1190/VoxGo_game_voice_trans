@@ -69,6 +69,8 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path .contract-api/src/index.js) {
+            npm ci --prefix .contract-api --omit=dev --ignore-scripts --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             "VOXGO_API_ROOT=$((Resolve-Path .contract-api).Path)" >> $env:GITHUB_ENV
           } else {
             "Two private Worker contract tests are skipped; set VOXGO_API_CONTRACTS and VOXGO_API_READ_TOKEN for default-branch acceptance." >> $env:GITHUB_STEP_SUMMARY

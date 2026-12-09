@@ -143,7 +143,9 @@ assert.equal(subtitleAck.body.snapshot_id, subtitles.snapshot_id);
 assert.equal((await post(subtitles)).status, 200);
 const {randomBytes}=await import('node:crypto');
 const token=randomBytes(32).toString('base64url');
-env.OFFICIAL_TELEMETRY_DIGESTS={[`${subtitles.app_version}/${subtitles.package_type}`]:await digest(token)};
+migrate('0014_release_credentials.sql');
+db.sqlite.prepare("INSERT INTO telemetry_release_credentials(version,edition,fingerprint,run_id,source_sha) VALUES (?,?,?,'1','test')")
+  .run(subtitles.app_version,subtitles.package_type,await digest(token));
 env.OFFICIAL_TRAFFIC_LIMITER=allow;
 for (const [channel, payload] of [['basic', basic], ['sync', subtitles]]) {
   const response = await worker.fetch(new Request('https://api.voxgo.cn/official/v1/telemetry/' + channel, {

@@ -18,27 +18,23 @@
 
 源码、普通本地打包和 Fork 默认用社区入口，遵循客户端现有的基础统计与详细统计授权设置。后台把这部分计入“未知构建”。已经发出的 0.6.2 等旧包继续访问旧入口；匹配已发布版本与包型的记录进入“旧版未验证”。只有通过对应凭据校验的发布组合进入官方指标。
 
-1. 正式切换时，先在 voxgo-api 依次应用 D1 迁移 `0012_community_builds.sql`、`0013_verified_telemetry.sql`，再部署支持三个入口的 Worker。迁移保留旧记录。即使已经登记了旧版本的组合，旧客户端仍要更新到带凭据的程序才能产生官方数据。
-2. 在正式客户端仓库的 Actions **Variable** 设置 `VOXGO_OFFICIAL_TELEMETRY_ORIGIN` 为 `https://api.voxgo.cn/official`。整包与修订补丁的构建步骤仅在官方仓库启用 `VOXGO_OFFICIAL_TELEMETRY=1`。缺少地址或本包凭据时构建失败。
-3. 为每个基础版本的 `lite`、`full`、`full-cuda` 各生成一个独立凭据。示例中将 `X.Y.Z` 和包型换成本次发行值，使用已登录且对正式仓库有权限的 GitHub CLI。脚本只输出登记所需的版本、包型和 SHA-256 摘要。
+### 首次启用（0.6.3）
 
-```python
-import hashlib, json, secrets, subprocess
+1. 取得部署授权后，备份 voxgo-api 数据库，按顺序应用 D1 迁移 `0012_community_builds.sql`、`0013_verified_telemetry.sql`、`0014_release_credentials.sql` 并部署配套 Worker。保留旧数据。以后新增正常版本无需再改 Worker 配置。
+2. 在官方 GitHub 仓库创建受保护的 Environment `voxgo-release`。限制可用来源为受保护的 `main` 分支和 `v*.*.*` 标签。需要维护旧版本时再允许对应的受保护 `release/X.Y.Z` 分支。限制能修改工作流、这些分支和标签的人员权限，按需启用环境审核。整包的登记和构建是两个独立作业，按环境规则可能需要分别批准。
+3. 在该环境只需新增一个统计 Secret `VOXGO_TELEMETRY_MASTER_KEY`，使用密码管理器产生的 32 个随机字节（64 位十六进制）。密钥独立于补丁签名密钥，妥善保管恢复副本。无需在开发机保存文件、逐包上传 Secret、配置统计地址或向 Actions 提供 Cloudflare 令牌。切勿将主密钥写入代码、命令行、日志或附件。
+4. 首次联调可从已审核的 `main` 手动运行 **Publish Release**，输入 `0.6.3` 并勾选 `register_only`。**这会写入正式登记表**，须先获得授权。此模式只登记并校验三个包型，不会创建标签、构建或发布。常规发布自带登记，无需提前运行。
 
-version, edition = "X.Y.Z", "lite"
-token = secrets.token_urlsafe(32)
-build = f"{version}/{edition}"
-secret = "VOXGO_TELEMETRY_V" + version.replace(".", "_") + "_" + edition.upper().replace("-", "_")
-subprocess.run(
-    ["gh", "secret", "set", secret, "--repo", "zxbb1190/VoxGo_game_voice_trans"],
-    input=json.dumps({"build": build, "token": token}), text=True, check=True,
-)
-print(build, hashlib.sha256(token.encode("ascii")).hexdigest())
-```
+### 每次发布
 
-4. 在 voxgo-api 的 `lib/official-builds.js` 核对发布组合，将每一组的输出作为键和值追加到 `wrangler.jsonc` 的 `vars.OFFICIAL_TELEMETRY_DIGESTS` 后随 Worker 配置部署。这里的摘要针对 43 个 ASCII 凭据字符计算。保留其他仍受支持组合的登记。若提前构建，在发布阶段启用相应登记。
-5. 整包和同一基础版本的修订补丁按版本选择 Secret，例如 `VOXGO_TELEMETRY_V0_6_3_FULL_CUDA`。打包时只将当前包型的地址和凭据写入对应可执行文件。发布前检查官方配置请求通过、该包型的上报得到确认、社区上报只增加未知构建。对回退到没有凭据的旧程序，后台按旧版处理。
-6. 若某个包的凭据泄露，从 Worker 映射移除对应键并部署即可撤销。需要换发时重新生成该组合的 Secret，配合新版安装包或修订补丁切换对应摘要。旧凭据会被拒绝，其他包型及已入库历史仍可用。认证只证明请求方持有该包的凭据；已分发的桌面程序中可以提取凭据。官方入口另按来源、构建及安装标识限流，社区入口使用独立限额。
+- 完整发布使用与 `APP_VERSION` 一致的 `vX.Y.Z` 标签，或在 `main` 上手动运行并取消勾选 `register_only`。Actions 使用 HMAC-SHA256 按版本、包型、轮换序号派生三份独立凭据。只有登记作业具有 `id-token: write`。它把版本、包型、序号和 SHA-256 摘要绑定到 [GitHub OIDC](https://docs.github.com/en/actions/reference/security/oidc) 的 audience，发送至 `https://api.voxgo.cn/internal/release-credentials`。Worker 校验签名、仓库及所有者 ID、工作流、环境、事件和 Git 引用，再原子登记。CUDA 运行时附件没有凭据。
+- 登记和打包前均用三份凭据请求官方配置，逐个核对 `x-voxgo-build`。认证失败、绑定不符或服务不可用都会阻止继续。登记早于构建，登记成功仅表示已授权构建。失败后可用相同版本、主密钥和序号安全重跑。只有对应包型的派生凭据进入其程序。发布后用正式包核对上报和三个通道的统计归类。
+- 同一版本的 r1、r2 等修订只派生并校验已有凭据，无登记写权限。跨版本补丁从新版本的实际目标文件生成，沿用目标版本所登记的凭据。旧版本凭据继续有效。若主密钥丢失或意外更换，停止发布并恢复原密钥，避免影响旧版本修订。
+- 用户授权与采样开关保持不变。已分发程序的凭据可以被提取，验证仅说明请求方持有该版本、包型的凭据，不能证明程序未经改动。
+
+### 单包撤销与换发
+
+经授权后按 voxgo-api README 的条件更新撤销指定版本、包型和序号。保留历史行。新请求立即停止通过，旧工作流重跑无法恢复已撤销的凭据。需要换发时在环境 Variable `VOXGO_TELEMETRY_GENERATIONS` 中只递增对应条目并保留其他条目，例如 `{"0.6.3/lite":1}`。默认序号为 0，平时无需设置该变量。用该版本的受信任标签或版本匹配的 `main` 运行 `register_only`，再发布含新凭据的修订或新安装包。未升级的旧包仍无法通过认证。
 
 ## Windows 文件级修订补丁
 
@@ -54,7 +50,7 @@ print(build, hashlib.sha256(token.encode("ascii")).hexdigest())
 
 ### 发布一个修复
 
-1. 在该基础版的源代码上修复并验证问题，保留 `APP_VERSION`。在 GitHub Actions 手动运行 **Publish a VoxGo revision**，选择修复所在分支，输入已发布的基础版本号和下一个修订号。第一个修订号是 `1`。
+1. 在该基础版的源代码上修复并验证问题，保留 `APP_VERSION`。在 GitHub Actions 手动运行 **Publish a VoxGo revision**，选择含修复的受保护分支 `main` 或 `release/X.Y.Z`，输入已发布的基础版本号和下一个修订号。第一个修订号是 `1`。
 2. 工作流只构建用于比较的目标文件。它为每个历史修订生成直达最新修订的 ZIP。文件相同的补丁共用一个以 SHA-256 命名的附件。模型、CUDA 和受保护配置发生变化时，改走完整基础版发布。启动器和它的私有运行时也由基础版交付。
 3. GitHub 预发布标签为 `patch-v<基础版本>-r<修订号>`。工作流回读附件，验证签名、文件清单和 ZIP 摘要，再更新 `docs/patches/<基础版本>/{lite,full,full-cuda}.json`。官网继续提供基础版完整包。补丁发布没有整包上传或 GitCode 完整包镜像步骤。
 4. 官网同步后，用基础版和上一个修订版分别检查一次更新。设置页应提示下次启动时更新。保持字幕运行直到自然退出，重新启动后核对修订号。重跑中断的发布时，工作流会验证原标签下已上传的附件，再推进网页清单。

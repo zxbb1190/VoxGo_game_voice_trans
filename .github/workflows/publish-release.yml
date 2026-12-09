@@ -10,12 +10,39 @@ on:
         description: "Release version, for example 0.6.3"
         required: true
         default: "0.6.3"
+      register_only:
+        description: "Only register and verify credentials. Do not build or publish."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
+  register:
+    if: github.repository != 'zxbb1190/VoxGo_game_voice_trans' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    environment: voxgo-release
+    steps:
+      - uses: actions/checkout@v4
+        if: github.repository == 'zxbb1190/VoxGo_game_voice_trans'
+        with:
+          persist-credentials: false
+      - name: Register release digests with GitHub OIDC
+        if: github.repository == 'zxbb1190/VoxGo_game_voice_trans'
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          VOXGO_TELEMETRY_MASTER_KEY: ${{ secrets.VOXGO_TELEMETRY_MASTER_KEY }}
+          VOXGO_TELEMETRY_GENERATIONS: ${{ vars.VOXGO_TELEMETRY_GENERATIONS }}
+        run: python3 -I -S scripts/release_telemetry.py register
+
   publish:
+    needs: register
+    if: ${{ !inputs.register_only }}
+    environment: voxgo-release
     runs-on: windows-latest
 
     steps:
@@ -26,7 +53,6 @@ jobs:
           fetch-depth: 0
 
       - name: Resolve version
-        id: version
         shell: powershell
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
@@ -39,7 +65,16 @@ jobs:
           if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw "Invalid release version" }
           "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "TAG_NAME=v$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "telemetry_prefix=VOXGO_TELEMETRY_V$($version.Replace('.', '_'))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Verify and prepare official build credentials
+        if: github.repository == 'zxbb1190/VoxGo_game_voice_trans'
+        id: telemetry
+        shell: pwsh
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          VOXGO_TELEMETRY_MASTER_KEY: ${{ secrets.VOXGO_TELEMETRY_MASTER_KEY }}
+          VOXGO_TELEMETRY_GENERATIONS: ${{ vars.VOXGO_TELEMETRY_GENERATIONS }}
+        run: python -I -S scripts/release_telemetry.py prepare
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -70,10 +105,10 @@ jobs:
         shell: powershell
         env:
           VOXGO_OFFICIAL_TELEMETRY: ${{ github.repository == 'zxbb1190/VoxGo_game_voice_trans' && '1' || '0' }}
-          VOXGO_OFFICIAL_TELEMETRY_ORIGIN: ${{ vars.VOXGO_OFFICIAL_TELEMETRY_ORIGIN }}
-          VOXGO_TELEMETRY_LITE: ${{ secrets[format('{0}_LITE', steps.version.outputs.telemetry_prefix)] }}
-          VOXGO_TELEMETRY_FULL: ${{ secrets[format('{0}_FULL', steps.version.outputs.telemetry_prefix)] }}
-          VOXGO_TELEMETRY_FULL_CUDA: ${{ secrets[format('{0}_FULL_CUDA', steps.version.outputs.telemetry_prefix)] }}
+          VOXGO_OFFICIAL_TELEMETRY_ORIGIN: https://api.voxgo.cn/official
+          VOXGO_TELEMETRY_LITE: ${{ steps.telemetry.outputs.lite }}
+          VOXGO_TELEMETRY_FULL: ${{ steps.telemetry.outputs.full }}
+          VOXGO_TELEMETRY_FULL_CUDA: ${{ steps.telemetry.outputs.full_cuda }}
           VOXGO_PATCH_PUBLIC_KEY: ${{ vars.VOXGO_PATCH_PUBLIC_KEY }}
         run: |
           if (-not $env:VOXGO_PATCH_PUBLIC_KEY) { throw 'Configure VOXGO_PATCH_PUBLIC_KEY before publishing the transition base.' }
