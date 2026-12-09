@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        description: Existing full release version (for example 0.6.2)
+        description: Existing full release version (for example 0.6.3)
         required: true
       app_only:
-        description: Only replace the embedded app (use for the 0.6.2 r1 code-only revision)
+        description: Only replace the embedded app when all changes are inside VoxGoApp.exe
         type: boolean
         default: false
       revision:

@@ -64,7 +64,7 @@
     "api_key": "YOUR_OPENAI_COMPATIBLE_API_KEY",
     "model": "tencent/Hunyuan-MT-7B",
     "endpoint": "https://api.siliconflow.cn/v1/chat/completions",
-    "max_tokens": 80,
+    "max_tokens": 512,
     "temperature": 0,
     "source_lang": "en",
     "target_lang": "zh",
