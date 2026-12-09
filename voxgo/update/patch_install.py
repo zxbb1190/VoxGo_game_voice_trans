@@ -52,14 +52,16 @@ def discard(directory):
         shutil.rmtree(garbage, ignore_errors=True)
 
 
-def prepare(root, txn, route, files):
+def prepare(root, txn, route, files, progress):
     archive = safe_path(txn, 'payload.zip')
     if archive.stat().st_size != route['size'] or file_hash(archive) != route['sha256']:
         raise ValueError('Patch download no longer matches the signed index')
     # Check every publisher-owned file, without traversing model or user folders.
-    for name, expected in files.items():
+    for index, (name, expected) in enumerate(files.items(), 1):
         if file_hash(safe_path(root, name)) != expected:
             raise ValueError('Installed files differ from this build')
+        progress('verify', 5 + 65 * index // len(files))
+    progress('prepare', 72)
     replacements = {n: after for n, _, after in route['changes'] if after is not None}
     with zipfile.ZipFile(archive) as patch:
         members = patch.infolist()
@@ -88,13 +90,14 @@ def prepare(root, txn, route, files):
             copy_atomic(path, safe_path(txn / 'old', name))
 
 
-def launch_updated(root, start_trial):
+def launch_updated(root, start_trial, progress=lambda stage, percent: None):
     """Return a healthy child, or None to start the previous version normally."""
     work = safe_path(root, WORK)
     pending, txn = safe_path(work, 'pending'), safe_path(work, 'transaction')
     if not txn.exists() and not pending.exists():
         return None
     recovering = txn.exists()
+    progress('restore' if recovering else 'verify', 3)
     if not recovering:
         try:
             pending.rename(txn)
@@ -121,7 +124,8 @@ def launch_updated(root, start_trial):
             raise ValueError('Unexpected target inventory')
         if recovering:
             raise ValueError('Interrupted update')
-        prepare(root, txn, route, files)
+        prepare(root, txn, route, files, progress)
+        progress('apply', 82)
         atomic_write(dirty, b'1')
         for name, _, after in route['changes']:
             path = safe_path(root, name)
@@ -130,6 +134,7 @@ def launch_updated(root, start_trial):
             else:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(safe_path(txn / 'new', name), path)
+        progress('trial', 92)
         child = start_trial(target)
         if child is None:
             raise RuntimeError('New version did not acknowledge startup')
@@ -141,6 +146,7 @@ def launch_updated(root, start_trial):
             child.wait()
             raise
     except Exception as exc:
+        progress('restore', 95)
         if dirty.exists():
             if selected is None:
                 raise RuntimeError('Cannot verify interrupted update; repair the installation') from exc
@@ -156,5 +162,6 @@ def launch_updated(root, start_trial):
             pass  # Recording diagnostics cannot prevent the restored app from starting.
         return None
     discard(txn)
+    progress('done', 100)
     return child
 

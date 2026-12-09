@@ -256,6 +256,10 @@ def migrate_runtime_defaults(config: AppConfig, preserve_existing_audio_tuning: 
     config.app.language = normalize_ui_language(getattr(config.app, "language", UI_LANGUAGE_ZH))
     if not getattr(config, "update", None):
         config.update = UpdateSettings()
+    # Earlier packages wrote 80 even when the user never changed the limit.
+    # Completion budgets can include reasoning tokens before any visible text.
+    if getattr(config.translation, "max_tokens", None) in (None, 80, "80"):
+        config.translation.max_tokens = TranslationConfig.max_tokens
     try:
         if float(getattr(config.translation, "timeout_seconds", 0) or 0) < 12:
             config.translation.timeout_seconds = 12

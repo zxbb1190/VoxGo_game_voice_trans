@@ -11,6 +11,8 @@ import uuid
 from voxgo.update.patch_client import file_lock
 from voxgo.update.patch_install import launch_updated
 from voxgo.update.patches import APP, WORK, load_json, safe_path
+from voxgo.runtime.instance import ACTIVATE, signal
+from voxgo.update.startup_window import StartupWindow
 
 
 @contextmanager
@@ -63,24 +65,25 @@ def patch_enabled(root):
     return True
 
 
-def run(root, args):
+def _launch(root, args, progress, started):
     locks = root / '_updater'
     env = os.environ.copy()
     env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
     env['VOXGO_LAUNCHER_PID'] = str(os.getpid())
+    env['VOXGO_STARTED_EVENT'] = started
     env.pop('VOXGO_TRIAL_TOKEN', None)
     env.pop('VOXGO_TRIAL_REVISION', None)
     ctypes.windll.kernel32.SetDllDirectoryW(None)
 
     def trial(revision):
         token = uuid.uuid4().hex
-        signal = safe_path(root, WORK + '/ready-' + token)
+        ready_path = safe_path(root, WORK + '/ready-' + token)
         child = spawn(root, locks, args, dict(env, VOXGO_TRIAL_TOKEN=token,
                                               VOXGO_TRIAL_REVISION=str(revision)))
         try:
             deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
-                if signal.exists():
+                if ready_path.exists():
                     return child
                 if child.poll() is not None:
                     return None
@@ -89,7 +92,7 @@ def run(root, args):
             child.wait()
             return None
         finally:
-            signal.unlink(missing_ok=True)
+            ready_path.unlink(missing_ok=True)
 
     with file_lock(locks / 'startup.lock', wait=True, existing=True):
         work = root / WORK
@@ -97,9 +100,43 @@ def run(root, args):
         # CLI invocations such as --help do not reach the UI health handshake.
         recover = (work / 'transaction').exists()
         wants_patch = (work / 'pending').exists() and not {'-h', '--help'}.intersection(args)
-        if (recover or (wants_patch and patch_enabled(root))) and not app_running(locks):
-            trial_child = launch_updated(root, trial)
-        child = trial_child or spawn(root, locks, args, env)
+        running = app_running(locks)
+        if running and not {'-h', '--help'}.intersection(args):
+            signal(ACTIVATE)
+            return None
+        if not running and (recover or (wants_patch and patch_enabled(root))):
+            trial_child = launch_updated(root, trial, progress)
+        if trial_child:
+            return trial_child
+        progress('start', 0)
+        return spawn(root, locks, args, env)
+
+
+def run(root, args):
+    import win32api
+    import win32event
+    if {'-h', '--help'}.intersection(args):
+        return _launch(root, args, lambda *args: None, '').wait()
+
+    # A second click during verification must not queue behind startup.lock.
+    guard = win32event.CreateMutex(None, False, r'Local\VoxGo.Launcher')
+    duplicate = win32api.GetLastError() == 183
+    try:
+        if signal(ACTIVATE) or duplicate:
+            return 0
+        name = 'Local\\VoxGo.Started.' + uuid.uuid4().hex
+        started = win32event.CreateEvent(None, True, False, name)
+        with StartupWindow(root) as window:
+            child = _launch(root, args, window.report, name)
+            if child is None:
+                return 0
+            # Older builds can still start after a rollback without signalling.
+            deadline = time.monotonic() + 12
+            while child.poll() is None and time.monotonic() < deadline:
+                if win32event.WaitForSingleObject(started, 50) == win32event.WAIT_OBJECT_0:
+                    break
+    finally:
+        guard.Close()
     # Preserve the existing lifetime and exit code for CLI/benchmark callers.
     return child.wait() if args else 0
 

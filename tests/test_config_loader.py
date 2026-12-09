@@ -24,6 +24,13 @@ from voxgo.asr.whisper_engine import MODEL_DOWNLOAD_SOURCE_CUSTOM_HF_ENDPOINT
 
 
 class ConfigLoaderTest(unittest.TestCase):
+    def test_migrate_old_completion_budget_and_keep_custom_limits(self):
+        for previous, expected in ((80, 512), ("80", 512), (96, 96), (1024, 1024)):
+            config = default_app_config()
+            config.translation.max_tokens = previous
+            migrate_runtime_defaults(config)
+            self.assertEqual(config.translation.max_tokens, expected)
+
     def test_default_config_uses_cpu_game_performance_profile(self):
         config = default_app_config()
         migrate_runtime_defaults(config, preserve_existing_audio_tuning=False)

@@ -231,6 +231,37 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual((self.app / APP).read_bytes(), b'old')
         self.assertEqual(self.stage(self.first).status, 'patch_ready')
 
+    def test_progress_only_reaches_complete_after_commit(self):
+        self.stage(self.first)
+        reports = []
+
+        def progress(phase, value):
+            reports.append((phase, value, installed(self.app)['revision']))
+
+        self.assertTrue(patch_install.launch_updated(self.app, lambda _: True, progress))
+        self.assertEqual(reports[-1], ('done', 100, 1))
+        self.assertTrue(all(r == 0 for _, _, r in reports[:-1]))
+        self.assertEqual([v for _, v, _ in reports], sorted(v for _, v, _ in reports))
+        self.assertEqual({stage for stage, _, _ in reports}, {'verify', 'prepare', 'apply', 'trial', 'done'})
+
+    def test_duplicate_activation_event_lasts_until_primary_exits(self):
+        import uuid
+        from voxgo.runtime import instance
+        import win32event
+        import _winapi
+        with patch.object(instance, 'ACTIVATE', 'Local\\VoxGo.Test.' + uuid.uuid4().hex), \
+                patch.object(instance, '_handle', None):
+            self.assertTrue(instance.claim_desktop())
+            primary = instance._handle
+            try:
+                with patch.object(instance, '_handle', None):
+                    self.assertFalse(instance.claim_desktop())
+                self.assertEqual(win32event.WaitForSingleObject(primary, 0), win32event.WAIT_OBJECT_0)
+                self.assertEqual(win32event.WaitForSingleObject(primary, 0), win32event.WAIT_TIMEOUT)
+            finally:
+                _winapi.CloseHandle(primary)
+            self.assertFalse(instance.signal(instance.ACTIVATE))
+
     def test_signature_identity_and_protected_paths(self):
         envelope = dict(self.first, signature=base64.b64encode(bytes(64)).decode())
         with self.assertRaises(InvalidSignature):

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Optional
 
 from voxgo.runtime.dll_paths import configure_local_dll_paths
+from voxgo.runtime.instance import claim_desktop, watch_activation
 
 configure_local_dll_paths()
 
@@ -903,6 +904,21 @@ class VoxGoApp:
         if self._overlay:
             self._overlay._signals.toggle_display_mode.emit()
 
+    def _restore_existing_window(self):
+        if self._stopping:
+            return
+        window = self._qt_app.activeModalWidget()
+        if window is None:
+            window = next((dialog for dialog in (self._overlay._first_run_wizard, self._overlay._settings_dialog)
+                           if dialog is not None and dialog.isVisible()), self._overlay)
+        if window.isMinimized():
+            window.showNormal()
+        else:
+            window.show()
+        window.raise_()
+        window.activateWindow()
+        self._sync_tray_state()
+
     def _start_qt(self):
         from PyQt5.QtWidgets import QApplication, QMenu, QSystemTrayIcon
         from PyQt5.QtCore import QObject, pyqtSignal, pyqtSlot, Qt, QTimer
@@ -988,6 +1004,9 @@ class VoxGoApp:
             self._overlay.set_model_preparation_progress(self._pending_model_download_progress)
             self._pending_model_download_progress = None
         self._overlay._on_close_requested = self._request_window_close
+        if getattr(sys, 'frozen', False) and os.environ.get('VOXGO_TRIAL_TOKEN'):
+            from voxgo.update.patch_client import wait_for_commit
+            wait_for_commit()
         self._overlay.show()
         self._setup_tray_icon(QSystemTrayIcon, QMenu)
         self._tray_retry_timer = QTimer(self._qt_app)
@@ -1631,10 +1650,7 @@ class VoxGoApp:
                     if self._overlay.show_first_run_wizard(self._start_backend_after_setup):
                         self._record_first_run_stage('wizard')
 
-            if getattr(sys, 'frozen', False) and os.environ.get('VOXGO_TRIAL_TOKEN'):
-                from PyQt5.QtCore import QTimer
-                from voxgo.update.patch_client import acknowledge_startup
-                QTimer.singleShot(0, acknowledge_startup)
+            watch_activation(self._qt_app, self._restore_existing_window)
             self._qt_app.exec_()
             normal_exit = True
         except KeyboardInterrupt:
@@ -1720,6 +1736,8 @@ def _parse_args(argv=None):
 
 def main(argv=None):
     args, qt_args = _parse_args(argv)
+    if not claim_desktop():
+        return
     if argv is None:
         sys.argv = [sys.argv[0], *qt_args]
 

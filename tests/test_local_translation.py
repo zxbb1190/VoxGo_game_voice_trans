@@ -123,12 +123,19 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         tokenizer.encode.return_value = ["hello"]
         tokenizer.decode.return_value = "你好"
         spm = SimpleNamespace(SentencePieceProcessor=Mock(return_value=tokenizer))
-        with tempfile.TemporaryDirectory() as root, patch.dict(sys.modules, {"ctranslate2": ct2, "sentencepiece": spm}), patch("voxgo.translation.local.is_model_ready", return_value=True) as ready:
+        with tempfile.TemporaryDirectory(suffix="-试用") as root, patch.dict(sys.modules, {"ctranslate2": ct2, "sentencepiece": spm}), patch("voxgo.translation.local.is_model_ready", return_value=True) as ready:
+            for direction in ("en-zh", "zh-en"):
+                folder = models.model_path(root=root) / direction
+                folder.mkdir(parents=True)
+                (folder / "source.spm").write_bytes(b"source")
+                (folder / "target.spm").write_bytes(b"target")
             for _ in range(3):
                 provider = LocalTranslationProvider(TranslationConfig(), model_root=root)
                 result = await provider.translate(TranslationRequest("hello", "en", "zh"))
                 self.assertEqual(result.translated, "你好")
             self.assertEqual(ct2.Translator.call_count, 1)
+            self.assertEqual([c.kwargs for c in spm.SentencePieceProcessor.call_args_list],
+                             [{"model_proto": b"source"}, {"model_proto": b"target"}])
             self.assertEqual(ready.call_count, 1)
             self.assertEqual(translator.translate_batch.call_count, 3)
             self.assertEqual(translator.translate_batch.call_args.args[0][0], [">>cmn_Hans<<", "hello", "</s>"])

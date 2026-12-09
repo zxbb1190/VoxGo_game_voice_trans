@@ -1,5 +1,6 @@
 """Background model preparation and application update controls."""
 
+import asyncio
 import threading
 import time
 
@@ -123,6 +124,7 @@ class LocalModelPanel(BackgroundPanel):
         from voxgo.translation.local_models import LOCAL_MODELS
 
         self.config = config
+        self._verification = None
         self.source_combo = QComboBox()
         self.source_combo.addItem(self.tr_text("ModelScope 国内源（推荐）", "ModelScope China (Recommended)"), "modelscope")
         self.source_combo.addItem(self.tr_text("HF-Mirror.net 国内源", "HF-Mirror.net China"), "hf_mirror_net")
@@ -143,6 +145,7 @@ class LocalModelPanel(BackgroundPanel):
         self.refresh_language(language)
 
     def _selection_changed(self):
+        self._verification = None
         self.config.local_model = self.models.currentData()
         self.refresh_language(self.language)
 
@@ -163,6 +166,16 @@ class LocalModelPanel(BackgroundPanel):
             self.button.setEnabled(True)
             if ready:
                 self.button.setText(self.tr_text("校验 / 修复模型", "Verify / Repair Model"))
+                if self._verification is None:
+                    self.status.setText(self.tr_text(
+                        "模型已下载。点击“校验 / 修复模型”可测试中英双向翻译。",
+                        "Model downloaded. Use Verify / Repair Model to test both translation directions."))
+                    return
+                if self._verification:
+                    self.status.setText(self.tr_text(
+                        "模型文件完整，但离线翻译测试失败。", "Model files verified, but offline translation failed.")
+                        + " " + self._verification[:300])
+                    return
             self.status.setText(self.tr_text(
                 "模型已就绪，可断网翻译，无需 API Key。" if ready else "首次需联网下载约 317 MB。准备完成后，中英双向翻译无需联网或 API Key。",
                 "Model ready. Translate offline without an API key." if ready else "One-time download: about 317 MB. Then translate English ↔ Chinese offline without an API key.",
@@ -188,7 +201,9 @@ class LocalModelPanel(BackgroundPanel):
         if self.busy:
             return
         from voxgo.translation.local_models import download_model
+        from voxgo.translation.local import verify_local_translation
 
+        self._verification = None
         model = self.models.currentData()
         source = self.source_combo.currentData()
         self.source_combo.setEnabled(False)
@@ -197,9 +212,23 @@ class LocalModelPanel(BackgroundPanel):
             "正在后台准备模型；可以继续使用浮窗、快捷键和在线翻译，关闭此窗口也不会停止下载。",
             "Preparing the model in the background. You can keep using the overlay, hotkeys, and online translation; closing this window will not stop the download.",
         ))
-        self._start(lambda progress: download_model(model, progress=progress, source=source))
+
+        def prepare(progress):
+            download_model(model, progress=progress, source=source)
+            progress(0, 0)
+            return asyncio.run(verify_local_translation(model))
+
+        self._start(prepare)
+
+    def _progress(self, done, total):
+        if total:
+            super()._progress(done, total)
+        else:
+            self.bar.setRange(0, 0)
+            self.status.setText(self.tr_text("正在测试中英双向翻译…", "Testing both translation directions…"))
 
     def _ready(self, result):
+        self._verification = result
         self.busy = False
         self.models.setEnabled(True)
         self.source_combo.setEnabled(True)

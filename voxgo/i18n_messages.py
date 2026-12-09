@@ -4,6 +4,19 @@ Runtime values and external content are not translated. No network required.
 """
 
 MESSAGES = {
+    "Model downloaded. Use Verify / Repair Model to test both translation directions.": [
+        "模型已下载。点击“校验 / 修复模型”可测试中英双向翻译。",
+        "ダウンロード済みです。「モデルの検証 / 修復」で双方向の翻訳をテストできます。",
+        "모델을 다운로드했습니다. 모델 확인 / 복구로 양방향 번역을 테스트하세요.",
+        "Модель скачана. Нажмите «Проверить / восстановить модель», чтобы проверить перевод в обе стороны."
+    ],
+    "Model files verified, but offline translation failed.": [
+        "模型文件完整，但离线翻译测试失败。", "ファイルは正常ですが、オフライン翻訳に失敗しました。",
+        "모델 파일은 정상이지만 오프라인 번역 테스트에 실패했습니다.", "Файлы проверены, но тест офлайн-перевода не пройден."
+    ],
+    "Testing both translation directions…": [
+        "正在测试中英双向翻译…", "双方向の翻訳をテスト中…", "양방향 번역 테스트 중…", "Проверка перевода в обе стороны…"
+    ],
     "Network proxy": ["网络代理", "ネットワークプロキシ", "네트워크 프록시", "Сетевой прокси"],
     "Use system proxy": ["跟随系统", "システム設定を使用", "시스템 설정 사용", "Системные настройки"],
     "Manual HTTP proxy": ["手动指定 HTTP 代理", "HTTP プロキシを手動指定", "HTTP 프록시 직접 지정", "Задать HTTP-прокси"],

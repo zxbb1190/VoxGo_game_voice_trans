@@ -95,11 +95,17 @@ class OpenAICompatibleProvider(TranslatorProvider):
         key = (endpoint, self.config.model)
         limit = "max_tokens" if key in _legacy_limits else "max_completion_tokens"
         payload = {"model": self.config.model, "messages": messages, "stream": False, limit: self.config.max_tokens}
-        start_time = time.time()
+        start_time = time.monotonic()
 
         try:
             options = ProxySettings.from_config(self.config).request_options(endpoint)
-            for attempt in range(2):
+            # At most one parameter negotiation and one reasoning-budget retry.
+            for attempt in range(3):
+                if attempt:
+                    remaining = self.config.timeout_seconds - (time.monotonic() - start_time)
+                    if remaining <= 0:
+                        raise asyncio.TimeoutError
+                    options["timeout"] = aiohttp.ClientTimeout(total=remaining)
                 async with session.post(endpoint, headers=headers, json=payload, **options) as response:
                     if response.status != 200:
                         status = response.status
@@ -108,24 +114,34 @@ class OpenAICompatibleProvider(TranslatorProvider):
                                 and _rejects_completion_limit(status, error_text)):
                             payload = dict(payload)
                             payload["max_tokens"] = payload.pop(limit)
+                            limit = "max_tokens"
                             continue
                         logger.error("翻译 API 错误: {}", status)
                         detail = short_error_text(error_text)
                         return TranslationResult(f"[翻译错误 {status}] {detail}", request.source_lang, request.target_lang,
                                                  self.name, failure_reason=classify_api_failure(status=status))
                     data = await response.json()
-                    if attempt:
+                    if limit == "max_tokens":
                         _legacy_limits.add(key)
                     choice = data["choices"][0]
                     message = choice.get("message") or {}
                     translation = (message.get("content") or "").strip()
                     reasoning = (message.get("reasoning_content") or "").strip()
-                    elapsed = time.time() - start_time
+                    elapsed = time.monotonic() - start_time
                     if choice.get("finish_reason") == "length":
+                        usage = data.get("usage") or {}
+                        details = usage.get("completion_tokens_details") or {}
+                        # Some services exhaust the entire budget before producing text.
+                        # Respect custom caps, and give ordinary partial outputs no replay.
+                        if (payload[limit] == TranslationConfig.max_tokens
+                                and (not translation or reasoning or details.get("reasoning_tokens"))):
+                            payload = {**payload, limit: 2 * TranslationConfig.max_tokens}
+                            logger.info("翻译输出预算不足，重试一次: {}={}", limit, payload[limit])
+                            continue
                         # A nonempty prefix is not a complete translation. Keep
                         # the response for local diagnostics, but never publish
                         # it as a subtitle or reuse it as conversation context.
-                        logger.warning("翻译 API 达到输出上限: max_tokens={}", self.config.max_tokens)
+                        logger.warning("翻译 API 达到输出上限: {}={}", limit, payload[limit])
                         return TranslationResult(
                             translated="[翻译不完整] 服务商达到输出上限，未显示截断译文。请检查 max_tokens 设置。",
                             source_lang=request.source_lang,

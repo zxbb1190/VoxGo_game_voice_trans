@@ -267,7 +267,7 @@ def _copy_translation_config(config: TranslationConfig) -> TranslationConfig:
         proxy_host=getattr(config, "proxy_host", TranslationConfig.proxy_host),
         proxy_port=getattr(config, "proxy_port", TranslationConfig.proxy_port),
         endpoint=getattr(config, "endpoint", TranslationConfig.endpoint),
-        max_tokens=getattr(config, "max_tokens", 80),
+        max_tokens=getattr(config, "max_tokens", TranslationConfig.max_tokens),
         temperature=getattr(config, "temperature", 0.0),
         source_lang=getattr(config, "source_lang", "en"),
         target_lang=getattr(config, "target_lang", "zh"),

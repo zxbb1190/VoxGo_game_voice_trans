@@ -69,3 +69,27 @@ class ProxyTranslationTests(unittest.TestCase):
             result = asyncio.run(provider.translate(TranslationRequest('test', 'en', 'zh'), SimpleNamespace(post=post)))
             self.assertTrue(result.failure_reason)
             self.assertEqual(len(calls), 1)
+
+    def test_reasoning_budget_retry_is_bounded_and_does_not_change_token_field(self):
+        for legacy in (False, True):
+            for succeeds in (False, True):
+                provider = OpenAICompatibleProvider(TranslationConfig(
+                    proxy_mode="direct", model="fixture", context_messages=1))
+                calls = []
+                def post(url, **options):
+                    payload = options["json"]
+                    calls.append(payload)
+                    if legacy and "max_completion_tokens" in payload:
+                        return Response(400, {"error": {"param": "max_completion_tokens",
+                                                        "code": "unsupported_parameter"}})
+                    complete = succeeds and payload.get("max_tokens", payload.get("max_completion_tokens")) == 1024
+                    return Response(200, {"choices": [{"message": {"content": "译文" if complete else ""},
+                                                       "finish_reason": "stop" if complete else "length"}]})
+                with patch("voxgo.translation.openai_compatible._legacy_limits", set()) as negotiated:
+                    req = TranslationRequest("A new sentence.", "en", "zh")
+                    result = asyncio.run(provider.translate(req, SimpleNamespace(post=post)))
+                    self.assertEqual(bool(negotiated), legacy)
+                limit = "max_tokens" if legacy else "max_completion_tokens"
+                self.assertEqual([p[limit] for p in calls[int(legacy):]], [512, 1024])
+                self.assertEqual(len(provider._contexts[("en", "zh")]), 2 if succeeds else 0)
+                self.assertEqual(result.failure_reason, "" if succeeds else "other")

@@ -74,6 +74,31 @@ def acknowledge_startup():
         atomic_write(safe_path(root, WORK + '/ready-' + token), b'ready')
 
 
+def wait_for_commit():
+    """Keep the overlay and wizard private until the launcher commits this trial."""
+    from PyQt5.QtCore import QEventLoop, QTimer
+    root = _patch_root()
+    revision = int(os.environ['VOXGO_TRIAL_REVISION'])
+    if root is None:
+        raise RuntimeError('Missing update installation')
+    loop = QEventLoop()
+    timer = QTimer(loop)
+    deadline = time.monotonic() + 95
+
+    def check():
+        if not (root / WORK / 'transaction').exists():
+            loop.exit(0)
+        elif time.monotonic() >= deadline:
+            loop.exit(1)
+
+    timer.timeout.connect(check)
+    timer.start(50)
+    # A live Qt event loop and a constructed overlay are required for health.
+    QTimer.singleShot(0, acknowledge_startup)
+    if loop.exec_() or installed(root)['revision'] != revision:
+        raise RuntimeError('VoxGo update did not commit')
+
+
 def fetch_index(base, edition, product_version=None):
     # Keep the original path exclusively for same-base r0 clients.
     folder = f'{base}/to-{product_version}' if product_version else base

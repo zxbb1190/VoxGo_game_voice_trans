@@ -17,6 +17,18 @@ _SLOTS = threading.BoundedSemaphore(2)
 _ENGINES = OrderedDict()
 
 
+async def verify_local_translation(model_id):
+    """Exercise both native engines on the same serialized worker as live subtitles."""
+    from .base import TranslationConfig
+    for language in ("en", "zh"):
+        provider = LocalTranslationProvider(TranslationConfig(
+            provider="local", local_model=model_id, source_lang=language))
+        result = await provider.test()
+        if not result.ok:
+            return result.message or language
+    return ""
+
+
 def shutdown_local_translation():
     """Cancel queued inference and report native work that cannot be interrupted."""
     _EXECUTOR.shutdown(wait=False, cancel_futures=True)
@@ -58,8 +70,9 @@ class LocalTranslationProvider(TranslatorProvider):
             import sentencepiece
             folder = path / direction
             translator = ctranslate2.Translator(str(folder), device="cpu", compute_type="int8", inter_threads=1, intra_threads=2)
-            source = sentencepiece.SentencePieceProcessor(model_file=str(folder / "source.spm"))
-            target = sentencepiece.SentencePieceProcessor(model_file=str(folder / "target.spm"))
+            # SentencePiece's Windows file loader can reject valid Unicode paths.
+            source = sentencepiece.SentencePieceProcessor(model_proto=(folder / "source.spm").read_bytes())
+            target = sentencepiece.SentencePieceProcessor(model_proto=(folder / "target.spm").read_bytes())
             # Evict before retaining a new engine to bound steady-state RAM.
             while len(_ENGINES) >= 2:
                 _ENGINES.popitem(last=False)

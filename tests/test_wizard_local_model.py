@@ -34,7 +34,8 @@ class WizardLocalModelTests(unittest.TestCase):
             models.ModelDirection(direction, "owner/model", "a" * 40, (model_file,))
             for direction in ("en-zh", "zh-en")
         ))
-        for mocked in (patch.dict(models.LOCAL_MODELS, {"opus-mt-en-zh": model}, clear=True),
+        for mocked in (patch("voxgo.translation.local.verify_local_translation", return_value=""),
+                       patch.dict(models.LOCAL_MODELS, {"opus-mt-en-zh": model}, clear=True),
                        patch.object(models, "default_model_root", return_value=self.root)):
             mocked.start()
             self.addCleanup(mocked.stop)
@@ -130,6 +131,20 @@ class WizardLocalModelTests(unittest.TestCase):
         path.unlink()
         self.choose("close")
         self.assertEqual(self.wizard.stack.currentIndex(), 1)
+
+    def test_verify_requires_successful_inference_and_survives_provider_switch(self):
+        self.write_model()
+        self.panel.refresh_language("zh-CN")
+        self.assertIn("已下载", self.panel.status.text())
+        with patch("voxgo.translation.local.verify_local_translation", side_effect=["engine failed", ""]):
+            self.panel.button.click()
+            self.wait_until(lambda: not self.panel.busy)
+            self.panel.refresh_language("zh-CN")
+            self.assertIn("engine failed", self.panel.status.text())
+            self.assertNotIn("已就绪", self.panel.status.text())
+            self.panel.button.click()
+            self.wait_until(lambda: not self.panel.busy)
+            self.assertIn("已就绪", self.panel.status.text())
 
     def test_download_shows_progress_stays_on_page_and_never_starts_twice(self):
         entered, release = threading.Event(), threading.Event()

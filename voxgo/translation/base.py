@@ -19,7 +19,7 @@ class TranslationConfig:
     api_key: str = ""
     model: str = "tencent/Hunyuan-MT-7B"
     endpoint: str = "https://api.siliconflow.cn/v1/chat/completions"
-    max_tokens: int = 80
+    max_tokens: int = 512
     temperature: float = 0.0
     source_lang: str = "en"
     target_lang: str = "zh"
