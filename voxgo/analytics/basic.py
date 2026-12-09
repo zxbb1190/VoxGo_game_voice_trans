@@ -227,19 +227,19 @@ class BasicStore:
 class BasicTelemetry:
     def __init__(self, root, app_version, transport=None, start=True, clock=time.time,
                  package_type=None, startup_delay=3):
-        from voxgo.package_info import package_type as current_package
+        from voxgo.package_info import package_type as current_package, telemetry_channel
         self.root = Path(root)
         self.version = app_version
         self.package = current_package() if package_type is None else package_type
-        self.transport = transport or HTTPTransport()
+        self.transport = transport if transport is not None else HTTPTransport.from_package()
         self.clock = clock
-        self.store = BasicStore(self.root / 'analytics-basic')
+        self.store = BasicStore(self.root / 'analytics-basic' / telemetry_channel())
         self.debug = AnalyticsDebug(self.store.root)
         self.stopped = threading.Event()
         self.startup_delay = startup_delay
         self.next_poll = 0
         self.thread = threading.Thread(target=self._run, name='telemetry-basic', daemon=True)
-        if start:
+        if start and self.transport is not None:
             self.thread.start()
 
     def stop(self):
@@ -247,6 +247,8 @@ class BasicTelemetry:
 
     def record_first_run(self, stage, app):
         """Persist at most three small milestones without waiting for the uploader lock."""
+        if self.transport is None:
+            return
         try:
             day = datetime.fromtimestamp(self.clock(), timezone.utc).date().isoformat()
             if (stage not in ('started', 'wizard', 'saved') or app.basic_first_run_date != day
@@ -320,7 +322,7 @@ class BasicTelemetry:
                           next_retry_at=state['next_attempt'])
 
     def sync_once(self):
-        if self.stopped.is_set() or self.clock() < self.next_poll:
+        if self.transport is None or self.stopped.is_set() or self.clock() < self.next_poll:
             return
         self.next_poll = self.clock() + 10
         try:
@@ -365,6 +367,8 @@ class BasicTelemetry:
                     uploads = self.store.prepare_uploads(state, support)
                     self.store.save(state)
                     for payload in uploads:
+                        if isinstance(self.transport, HTTPTransport) and not self.transport.accepts_snapshot(payload):
+                            continue
                         if self.stopped.is_set():
                             break
                         status, headers, result = self.transport('POST', '/v1/telemetry/basic', payload)

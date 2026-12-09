@@ -37,6 +37,7 @@ jobs:
         run: |
           if ($env:BASE -notmatch '^\d+\.\d+\.\d+$' -or $env:REVISION -notmatch '^[1-9]\d{0,5}$') { throw "Invalid release identity" }
           $dir = New-Item -ItemType Directory build/patch-inputs -Force
+          "telemetry_prefix=VOXGO_TELEMETRY_V$($env:BASE.Replace('.', '_'))" >> $env:GITHUB_OUTPUT
           python scripts/patch_base_archive.py restore --version "$env:BASE" --directory $dir
           if ($LASTEXITCODE) { throw "Could not restore the archived base build inputs" }
           for ($i=1; $i -lt [int]$env:REVISION; $i++) {
@@ -66,6 +67,12 @@ jobs:
 
       - name: Build target files without archiving full packages
         if: steps.base.outputs.published != 'true'
+        env:
+          VOXGO_OFFICIAL_TELEMETRY: ${{ github.repository == 'zxbb1190/VoxGo_game_voice_trans' && '1' || '0' }}
+          VOXGO_OFFICIAL_TELEMETRY_ORIGIN: ${{ vars.VOXGO_OFFICIAL_TELEMETRY_ORIGIN }}
+          VOXGO_TELEMETRY_LITE: ${{ secrets[format('{0}_LITE', steps.base.outputs.telemetry_prefix)] }}
+          VOXGO_TELEMETRY_FULL: ${{ secrets[format('{0}_FULL', steps.base.outputs.telemetry_prefix)] }}
+          VOXGO_TELEMETRY_FULL_CUDA: ${{ secrets[format('{0}_FULL_CUDA', steps.base.outputs.telemetry_prefix)] }}
         run: |
           gh release download "v$env:BASE" -p "VoxGo-v$env:BASE-lite.zip" -D build/patch-inputs
           if ($LASTEXITCODE) { throw "Base launcher download failed" }

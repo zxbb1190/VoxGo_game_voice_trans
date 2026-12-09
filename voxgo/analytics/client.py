@@ -12,7 +12,8 @@ from pathlib import Path
 
 from .daily_metrics import DailyMetrics
 from .storage import DailySnapshotStore
-from voxgo.package_info import package_type
+from voxgo.package_info import package_type, telemetry_channel
+from .uploader import HTTPTransport
 
 
 class LocalAnalytics:
@@ -297,10 +298,12 @@ class LocalAnalytics:
 class AuthorizedAnalytics:
     """Remote buffers are isolated by explicit authorization epoch."""
     def __init__(self, root, app_version, consent_getter, english_setting=None):
-        self.english_setting = english_setting
         self.root = Path(root)
         self.version = app_version
         self.get_consent = consent_getter
+        self._transport = HTTPTransport.from_package()
+        self._remote_root = self.root / 'analytics-remote' / telemetry_channel()
+        self.english_setting = english_setting
         self.local = LocalAnalytics(root, app_version, cleanup_hook=self._cleanup_remote,
                                     lifecycle_root=Path(root) / 'analytics')
         self.remote = None
@@ -316,7 +319,7 @@ class AuthorizedAnalytics:
         import json
         from types import SimpleNamespace
         from .consent import may_upload
-        from .retention import cleanup_remote
+        from .retention import cleanup_remote, is_link
         from .aggregation import AggregateStore
         # Runs on the local writer thread; never on a translation/UI callback.
         try:
@@ -325,10 +328,14 @@ class AuthorizedAnalytics:
         except Exception:
             return
         epoch = getattr(config, 'telemetry_epoch', '') if may_upload(config, True) else None
-        cleanup_remote(self.root / 'analytics-remote', epoch)
-        if epoch and str(uuid.UUID(epoch)) == epoch:
-            remote_root = self.root / 'analytics-remote' / epoch
-            if (remote_root / 'aggregate.json').exists():
+        parent = self.root / 'analytics-remote'
+        if is_link(parent):
+            return
+        for directory in (parent, parent / 'official', parent / 'community'):
+            cleanup_remote(directory, epoch)
+        if epoch and str(uuid.UUID(epoch)) == epoch and not is_link(self._remote_root):
+            remote_root = self._remote_root / epoch
+            if not is_link(remote_root) and (remote_root / 'aggregate.json').is_file():
                 store = AggregateStore(remote_root, self.version, language_usage=None)
                 with store.lock() as acquired:
                     if acquired:
@@ -355,7 +362,7 @@ class AuthorizedAnalytics:
             # Separate, zero-event shard. Repeated saves and concurrent instances
             # overwrite the same marker without incrementing sessions or subtitles.
             shard = uuid.uuid5(uuid.UUID(epoch), 'first-run-setup-saved').hex
-            folder = self.root / 'analytics-remote' / epoch / 'shards' / shard
+            folder = self._remote_root / epoch / 'shards' / shard
             AggregateStore(folder, self.version)._atomic(folder / (day + '.json'), {
                 'schema_version': 2, 'date': day, 'metrics': {}, 'first_run_setup_saved': True,
                 'subtitle_presentations': dict.fromkeys(subtitle_usage.FIELDS, 0),
@@ -384,7 +391,7 @@ class AuthorizedAnalytics:
         from .consent import may_upload
         from .uploader import RemoteUploader
         with self._lock:
-            if self._stopping:
+            if self._stopping or self._transport is None:
                 return
             try:
                 config = self.get_consent()
@@ -407,7 +414,7 @@ class AuthorizedAnalytics:
                 self._epoch = None
             if allowed and self.remote is None:
                 self._epoch = epoch
-                remote_root = self.root / 'analytics-remote' / epoch
+                remote_root = self._remote_root / epoch
                 self.remote = LocalAnalytics(self.root, self.version,
                     storage_root=remote_root / 'shards',
                     lifecycle_root=remote_root,
@@ -422,7 +429,7 @@ class AuthorizedAnalytics:
                 self._remote_started = True
                 self.remote.set_active(*self._active)
                 self.uploader = RemoteUploader(remote_root,
-                    lambda: self._remote_consent(epoch), app_version=self.version)
+                    lambda: self._remote_consent(epoch), app_version=self.version, transport=self._transport)
 
     def _call(self, method, *args):
         try:
@@ -449,15 +456,15 @@ class AuthorizedAnalytics:
     def observe(self, name, elapsed_ms):
         self._call('observe', name, elapsed_ms)
 
-    def record_english_fast_path(self, enabled, used=False):
-        remote = self.remote
-        if remote is not None and not self._stopping:
-            remote.record_english_fast_path(enabled, used)
-
     def record_asr_device(self, device):
         remote = self.remote
         if remote is not None and not self._stopping:
             remote.record_asr_device(device)
+
+    def record_english_fast_path(self, enabled, used=False):
+        remote = self.remote
+        if remote is not None and not self._stopping:
+            remote.record_english_fast_path(enabled, used)
 
     def record_subtitle_presented(self, mode):
         # The presentation callback runs on Qt's UI thread. The authorized

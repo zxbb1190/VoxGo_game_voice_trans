@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from voxgo.app_info import APP_VERSION
 
 from voxgo.analytics.aggregation import AggregateStore
 from voxgo.analytics.client import LocalAnalytics
@@ -90,6 +91,16 @@ assert.equal((await post(await resign(oldWriter))).status,200);
 assert.equal(JSON.stringify(children()),expected,'old writers preserve classification');
 const restored=structuredClone(current);restored.revision+=2;restored.metrics=oldWriter.metrics;
 assert.equal((await post(await resign(restored))).status,200);
+// A legacy upload and a release-authenticated upload have separate counters.
+const {randomBytes}=await import('node:crypto');
+const token=randomBytes(32).toString('base64url');
+env.OFFICIAL_TELEMETRY_DIGESTS={[`${current.app_version}/${current.package_type}`]:await digest(token)};
+env.OFFICIAL_TRAFFIC_LIMITER=allow;
+const official=await worker.fetch(new Request('https://api.voxgo.cn/official/v1/telemetry/sync',{
+  method:'POST',headers:{'content-type':'application/json','CF-Connecting-IP':'192.0.2.1',authorization:'Bearer '+token},
+  body:JSON.stringify(await resign(restored)),
+}),env);
+assert.equal(official.status,200);
 const dashboard=await getDashboardStats(db,7,now+86400000);
 const language=dashboard.breakdowns.language_usage;
 assert.equal(language.views.all.directions.length,20);
@@ -111,16 +122,16 @@ class LanguageUsageApiContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             day = datetime.now(timezone.utc).date()
             allowed = [False]
-            collector = LocalAnalytics(root, '0.6.0', storage_root=Path(root) / 'shards',
+            collector = LocalAnalytics(root, APP_VERSION, storage_root=Path(root) / 'shards',
                                        count_start=False, language_usage_allowed=lambda: allowed[0])
             collector.translation_result_with_language(True, 10, 'api', None, None, 'ja', 'zh', 'api')
             collector.stop()
             collector._thread.join(3)
             self.assertFalse(collector._thread.is_alive())
-            store = AggregateStore(root, '0.6.0', today=lambda: day, package_type='lite')
+            store = AggregateStore(root, APP_VERSION, today=lambda: day, package_type='lite')
             legacy = store.snapshots()[0]
             allowed[0] = True
-            collector = LocalAnalytics(root, '0.6.0', storage_root=Path(root) / 'shards', count_start=False,
+            collector = LocalAnalytics(root, APP_VERSION, storage_root=Path(root) / 'shards', count_start=False,
                                        language_usage_allowed=lambda: allowed[0])
             for source, target in sorted(ONLINE_DIRECTIONS):
                 collector.translation_result_with_language(True, 10, 'api', None, None, source, target, 'api')

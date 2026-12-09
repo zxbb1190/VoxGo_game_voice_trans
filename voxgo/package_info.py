@@ -3,6 +3,14 @@ import json
 import sys
 from pathlib import Path
 
+# Source and ordinary builds report through the community intake.
+TELEMETRY_ORIGIN = 'https://api.voxgo.cn/community'
+TELEMETRY_CREDENTIAL = None
+
+
+def telemetry_channel():
+    return 'official' if TELEMETRY_CREDENTIAL else 'community'
+
 
 def package_type():
     if not getattr(sys, 'frozen', False):

@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from voxgo.app_info import APP_VERSION
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -140,6 +141,18 @@ const subtitleAck = await post(subtitles);
 assert.equal(subtitleAck.status, 200);
 assert.equal(subtitleAck.body.snapshot_id, subtitles.snapshot_id);
 assert.equal((await post(subtitles)).status, 200);
+const {randomBytes}=await import('node:crypto');
+const token=randomBytes(32).toString('base64url');
+env.OFFICIAL_TELEMETRY_DIGESTS={[`${subtitles.app_version}/${subtitles.package_type}`]:await digest(token)};
+env.OFFICIAL_TRAFFIC_LIMITER=allow;
+for (const [channel, payload] of [['basic', basic], ['sync', subtitles]]) {
+  const response = await worker.fetch(new Request('https://api.voxgo.cn/official/v1/telemetry/' + channel, {
+    method:'POST',headers:{'content-type':'application/json','CF-Connecting-IP':'192.0.2.1',authorization:'Bearer '+token},
+    body:JSON.stringify(payload),
+  }),env);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).snapshot_id,payload.snapshot_id);
+}
 const dashboard = await getDashboardStats(db, 7, now + 86400000);
 const modes = dashboard.breakdowns.subtitle_modes;
 assert.equal(dashboard.breakdowns.asr_devices.both_installs, 1);
@@ -158,7 +171,7 @@ const output = JSON.stringify(dashboard);
 for (const forbidden of ['install_id', 'daily_id', 'snapshot_id', current.install_id]) {
   assert.equal(output.includes(forbidden), false);
 }
-assert.equal(db.sqlite.prepare('SELECT COUNT(*) n FROM telemetry_daily').get().n, 1);
+assert.equal(db.sqlite.prepare('SELECT COUNT(*) n FROM telemetry_daily').get().n, 2);
 process.stdout.write(JSON.stringify({ ack: ack.body, dashboard: dashboard.breakdowns,
   checks: ['populated_0005_to_0006', 'client_63_fields', 'worker_exact_ack', 'duplicate',
     'reversed', 'conflict', 'regression', 'old_writer_preserves', 'aggregate_privacy', 'binds_le_100'] }));
@@ -171,7 +184,7 @@ class TelemetryApiContractTests(unittest.TestCase):
         api_root = Path(os.environ['VOXGO_API_ROOT']).resolve()
         with tempfile.TemporaryDirectory() as root:
             day = datetime.now(timezone.utc).date()
-            store = AggregateStore(root, '0.6.2', today=lambda: day, package_type='lite')
+            store = AggregateStore(root, APP_VERSION, today=lambda: day, package_type='lite')
             historical = Path(root) / 'shards' / str(uuid.uuid4()) / (str(day) + '.json')
             historical.parent.mkdir(parents=True)
             old_metrics = dict.fromkeys(sorted(METRICS - CLASSIFIED_COUNTERS), 0)
@@ -191,7 +204,7 @@ class TelemetryApiContractTests(unittest.TestCase):
                 legacy, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
             store._save(state)
             self.assertEqual(store.snapshots(), [legacy])
-            collector = LocalAnalytics(root, '0.6.2', storage_root=Path(root) / 'shards', count_start=False)
+            collector = LocalAnalytics(root, APP_VERSION, storage_root=Path(root) / 'shards', count_start=False)
             for mode in ('fast', 'balanced', 'accurate', 'custom'):
                 collector.asr_segment(2500, True, False, mode)
             for provider in ('google', 'openai_compatible'):
@@ -206,7 +219,7 @@ class TelemetryApiContractTests(unittest.TestCase):
             self.assertEqual(current['metrics']['api_translation_failed_timeout'], 2)
             # Exercise another run of the real client on the same durable identity.
             self.assertTrue(store.acknowledge(current))
-            collector = LocalAnalytics(root, '0.6.2', storage_root=Path(root) / 'shards',
+            collector = LocalAnalytics(root, APP_VERSION, storage_root=Path(root) / 'shards',
                                        count_start=False, subtitle_modes=True, first_setup_day=str(day),
                                        asr_devices=True, english_setting=lambda: False)
             collector.record_english_fast_path(True)
@@ -230,7 +243,7 @@ class TelemetryApiContractTests(unittest.TestCase):
             basic_store = BasicStore(Path(root) / 'basic')
             state = basic_store.load()
             basic_store.refresh(state, dict(schema_version=1, date=str(day), daily_id=daily_identity(str(uuid.uuid4()), str(day)),
-                app_version='0.6.2', package_type='lite', first_run=True, setup_completed=True, full_telemetry=True,
+                app_version=APP_VERSION, package_type='lite', first_run=True, setup_completed=True, full_telemetry=True,
                 full_telemetry_source='new_install_default'))
             state['days'][str(day)].update(wizard_shown=True, wizard_dirty=True)
             basic = basic_store.prepare_uploads(state, True)[0]

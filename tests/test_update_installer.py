@@ -195,8 +195,23 @@ class InstallerTests(unittest.TestCase):
                          'System32/WindowsPowerShell/v1.0/powershell.exe')
         old = self.root / 'old.exe'
         source = self.root / 'dummy.cs'
-        source.write_text('public class Program { public static void Main() { '
-                          'System.Threading.Thread.Sleep(1800); } }')
+        # A cold CI runner can take more than 1.8 s to launch PowerShell. Keep
+        # the old process alive until the helper pins its handle, as VoxGo does.
+        source.write_text("""
+            public class Program {
+                public static int Main(string[] args) {
+                    if (args.Length == 0) {  // Relaunched by the installer.
+                        System.Threading.Thread.Sleep(1800);
+                        return 0;
+                    }
+                    for (int i = 0; i < 1250; i++) {
+                        if (System.IO.File.Exists(args[0])) return 0;
+                        if (System.IO.File.Exists(args[1])) return 1;
+                        System.Threading.Thread.Sleep(20);
+                    }
+                    return 2;
+                }
+            }""")
         compile_script = self.root / 'compile.ps1'
         compile_script.write_text('param($Source,$Output)\nAdd-Type -Path $Source '
                                   '-OutputAssembly $Output -OutputType ConsoleApplication')
@@ -234,7 +249,7 @@ class InstallerTests(unittest.TestCase):
                 if valid == 'nested-app':
                     current_exe = app / '_internal/VoxGoApp.exe'
                     current_exe.write_bytes(old.read_bytes())
-                running = subprocess.Popen([str(current_exe)],
+                running = subprocess.Popen([str(current_exe), str(stage / 'ready'), str(stage / 'failed')],
                                            creationflags=subprocess.CREATE_NO_WINDOW)
                 plan.write_text(json.dumps({'pid': running.pid, 'app': str(app),
                                             'payload': str(payload),
@@ -244,7 +259,7 @@ class InstallerTests(unittest.TestCase):
                 result = subprocess.run([powershell, '-NoProfile', '-ExecutionPolicy', 'Bypass',
                                          '-File', str(helper), '-PlanPath', str(plan)],
                                         capture_output=True, timeout=30)
-                running.wait(timeout=10)
+                self.assertEqual(running.wait(timeout=10), 0, result.stderr)
                 self.assertTrue((stage / 'ready').exists(), result.stderr)
                 for preserved in ('telemetry_consent.json', 'analytics-remote/epoch/state.json',
                                   'analytics/shards/lifecycle.json', 'analytics-basic/state.json'):

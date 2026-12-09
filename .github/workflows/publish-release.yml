@@ -26,17 +26,20 @@ jobs:
           fetch-depth: 0
 
       - name: Resolve version
+        id: version
         shell: powershell
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $version = "${{ inputs.version }}".TrimStart("v")
-            $tag = "v$version"
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") {
+            $version = $env:REQUESTED_VERSION -replace '^v', ''
           } else {
-            $tag = "${{ github.ref_name }}"
-            $version = $tag.TrimStart("v")
+            $version = $env:GITHUB_REF_NAME -replace '^v', ''
           }
-          "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "TAG_NAME=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw "Invalid release version" }
+          "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TAG_NAME=v$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "telemetry_prefix=VOXGO_TELEMETRY_V$($version.Replace('.', '_'))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -66,6 +69,11 @@ jobs:
       - name: Build portable packages
         shell: powershell
         env:
+          VOXGO_OFFICIAL_TELEMETRY: ${{ github.repository == 'zxbb1190/VoxGo_game_voice_trans' && '1' || '0' }}
+          VOXGO_OFFICIAL_TELEMETRY_ORIGIN: ${{ vars.VOXGO_OFFICIAL_TELEMETRY_ORIGIN }}
+          VOXGO_TELEMETRY_LITE: ${{ secrets[format('{0}_LITE', steps.version.outputs.telemetry_prefix)] }}
+          VOXGO_TELEMETRY_FULL: ${{ secrets[format('{0}_FULL', steps.version.outputs.telemetry_prefix)] }}
+          VOXGO_TELEMETRY_FULL_CUDA: ${{ secrets[format('{0}_FULL_CUDA', steps.version.outputs.telemetry_prefix)] }}
           VOXGO_PATCH_PUBLIC_KEY: ${{ vars.VOXGO_PATCH_PUBLIC_KEY }}
         run: |
           if (-not $env:VOXGO_PATCH_PUBLIC_KEY) { throw 'Configure VOXGO_PATCH_PUBLIC_KEY before publishing the transition base.' }

@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import shutil
 from pathlib import Path
 
@@ -19,9 +20,11 @@ safe_config.write_text(
     encoding="utf-8",
 )
 package_info = safe_config.parent / "package-info.json"
-package_info.write_text(json.dumps({
-    "package_type": "full-cuda" if include_cuda_runtime else "full" if include_model else "lite"
-}), encoding="utf-8")
+edition = "full-cuda" if include_cuda_runtime else "full" if include_model else "lite"
+package_info.write_text(json.dumps({"package_type": edition}), encoding="utf-8")
+telemetry_hooks = runpy.run_path(str(root / "scripts" / "build_telemetry.py"))["telemetry_hooks"]
+version = runpy.run_path(str(root / "voxgo" / "app_info.py"))["APP_VERSION"]
+release_hooks = telemetry_hooks(safe_config.parent, version, edition, os.environ)
 
 datas = [
     (str(package_info), "."),
@@ -149,7 +152,7 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[str(root / "hooks")],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=release_hooks,
     excludes=excludes,
     win_no_prefer_redirects=False,
     win_private_assemblies=False,

@@ -14,6 +14,32 @@
 6. GitCode 仅镜像同一份正式 Lite；镜像失败时保留明确的旧版状态，按下文流程补发。
 7. 将本次交付结论链接到[历史证据索引](testing/evidence/README.md)；旧验收结果不能替代本次验证。
 
+## 上报通道与正式包凭据
+
+源码、普通本地打包和 Fork 默认用社区入口，遵循客户端现有的基础统计与详细统计授权设置。后台把这部分计入“未知构建”。已经发出的 0.6.2 等旧包继续访问旧入口；匹配已发布版本与包型的记录进入“旧版未验证”。只有通过对应凭据校验的发布组合进入官方指标。
+
+1. 正式切换时，先在 voxgo-api 依次应用 D1 迁移 `0012_community_builds.sql`、`0013_verified_telemetry.sql`，再部署支持三个入口的 Worker。迁移保留旧记录。即使已经登记了旧版本的组合，旧客户端仍要更新到带凭据的程序才能产生官方数据。
+2. 在正式客户端仓库的 Actions **Variable** 设置 `VOXGO_OFFICIAL_TELEMETRY_ORIGIN` 为 `https://api.voxgo.cn/official`。整包与修订补丁的构建步骤仅在官方仓库启用 `VOXGO_OFFICIAL_TELEMETRY=1`。缺少地址或本包凭据时构建失败。
+3. 为每个基础版本的 `lite`、`full`、`full-cuda` 各生成一个独立凭据。示例中将 `X.Y.Z` 和包型换成本次发行值，使用已登录且对正式仓库有权限的 GitHub CLI。脚本只输出登记所需的版本、包型和 SHA-256 摘要。
+
+```python
+import hashlib, json, secrets, subprocess
+
+version, edition = "X.Y.Z", "lite"
+token = secrets.token_urlsafe(32)
+build = f"{version}/{edition}"
+secret = "VOXGO_TELEMETRY_V" + version.replace(".", "_") + "_" + edition.upper().replace("-", "_")
+subprocess.run(
+    ["gh", "secret", "set", secret, "--repo", "zxbb1190/VoxGo_game_voice_trans"],
+    input=json.dumps({"build": build, "token": token}), text=True, check=True,
+)
+print(build, hashlib.sha256(token.encode("ascii")).hexdigest())
+```
+
+4. 在 voxgo-api 的 `lib/official-builds.js` 核对发布组合，将每一组的输出作为键和值追加到 `wrangler.jsonc` 的 `vars.OFFICIAL_TELEMETRY_DIGESTS` 后随 Worker 配置部署。这里的摘要针对 43 个 ASCII 凭据字符计算。保留其他仍受支持组合的登记。若提前构建，在发布阶段启用相应登记。
+5. 整包和同一基础版本的修订补丁按版本选择 Secret，例如 `VOXGO_TELEMETRY_V0_6_3_FULL_CUDA`。打包时只将当前包型的地址和凭据写入对应可执行文件。发布前检查官方配置请求通过、该包型的上报得到确认、社区上报只增加未知构建。对回退到没有凭据的旧程序，后台按旧版处理。
+6. 若某个包的凭据泄露，从 Worker 映射移除对应键并部署即可撤销。需要换发时重新生成该组合的 Secret，配合新版安装包或修订补丁切换对应摘要。旧凭据会被拒绝，其他包型及已入库历史仍可用。认证只证明请求方持有该包的凭据；已分发的桌面程序中可以提取凭据。官方入口另按来源、构建及安装标识限流，社区入口使用独立限额。
+
 ## Windows 文件级修订补丁
 
 首次启用时发布一个版本号高于现网的完整基础版。旧客户端仍从 `update.json` 获取完整包。新客户端使用基础版本号、版本类型和本地修订号选择补丁。在设置的「关于」页可以看到已安装的修订号、关闭自动下载或打开官网获取完整包。

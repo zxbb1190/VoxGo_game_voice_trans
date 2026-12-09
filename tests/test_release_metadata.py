@@ -13,6 +13,23 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleaseMetadataTests(unittest.TestCase):
+    def test_current_release_can_render_in_all_website_languages(self):
+        from voxgo.app_info import APP_VERSION
+        with tempfile.TemporaryDirectory() as folder:
+            packages = Path(folder)
+            for edition in metadata.EDITIONS:
+                (packages / metadata.package_name(APP_VERSION, edition)).write_bytes(b'fixture')
+            body, _ = metadata.render_notes(ROOT, APP_VERSION, packages)
+            release = dict(tag_name='v' + APP_VERSION, body=body, published_at='2026-12-01T00:00:00Z')
+            block = changelog.home_block([release], 'en')
+            messages = website.load_messages()
+            for locale in website.GENERATED:
+                with self.subTest(locale=locale):
+                    parser = website.LocalizedPage(locale, messages)
+                    parser.feed(block)
+                    parser.close()
+                    self.assertIn(APP_VERSION, ''.join(parser.parts))
+
     def fixture(self, folder):
         root = Path(folder)
         (root / 'docs').mkdir()

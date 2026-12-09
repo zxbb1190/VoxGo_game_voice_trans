@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from voxgo import package_info
+
 
 class AnalyticsDebug:
     FIELDS = frozenset(('consent', 'consent_version', 'config_enabled', 'sampled',
@@ -24,7 +26,8 @@ class AnalyticsDebug:
                 continue
             if value is None or type(value) in (bool, int, float):
                 self.state[key] = value
-            elif key == 'config_request_url' and value == 'https://api.voxgo.cn/v1/config':
+            elif (key == 'config_request_url' and package_info.TELEMETRY_ORIGIN
+                  and value == package_info.TELEMETRY_ORIGIN + '/v1/config'):
                 self.state[key] = value
             elif key in ('config_server_header', 'config_cf_ray') and type(value) is str:
                 if len(value) <= 128 and all(c.isascii() and (c.isalnum() or c in ' ._/-') for c in value):

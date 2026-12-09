@@ -67,7 +67,7 @@ class WindowsAcceptanceHarnessTest(unittest.TestCase):
                     return real_connect(address, *args, **kwargs)
                 with patch.dict(os.environ, {"HTTPS_PROXY":url, "HTTP_PROXY":url, "NO_PROXY":"127.0.0.1,localhost"}), patch("socket.create_connection", local_only):
                     with self.assertRaises(OSError):
-                        HTTPTransport()("POST", "/v1/telemetry/sync", {"schema_version":2,"metrics":{f"test_{i}":0 for i in range(63)}})
+                        HTTPTransport('https://telemetry.example')("POST", "/v1/telemetry/sync", {"schema_version":2,"metrics":{f"test_{i}":0 for i in range(63)}})
                 health = json.load(direct.open(url+"/_acceptance/health", timeout=1))
                 self.assertEqual(health["external_forwarded"], 0)
                 self.assertEqual(health["blocked"], 1)

@@ -212,6 +212,7 @@ class SubtitleModeTelemetryTests(unittest.TestCase):
             self.assertEqual(len(sent), 1)
             self.assertEqual(sent[0].get('asr_devices'), ['cpu', 'cuda'] if available else None)
 
+    @patch('voxgo.package_info.TELEMETRY_ORIGIN', 'https://telemetry.example')
     def test_first_run_save_is_durable_before_background_work_and_requires_full(self):
         config = SimpleNamespace(telemetry_consent='allowed', telemetry_consent_version=CONSENT_VERSION,
                                  telemetry_epoch=str(uuid.uuid4()), setup_completed=True,
@@ -221,7 +222,7 @@ class SubtitleModeTelemetryTests(unittest.TestCase):
             analytics = AuthorizedAnalytics(self.root, '0.6.2', lambda: config)
             analytics.first_setup_saved()
             analytics.first_setup_saved()
-            scope = self.root / 'analytics-remote' / config.telemetry_epoch
+            scope = self.root / 'analytics-remote' / 'community' / config.telemetry_epoch
             store = AggregateStore(scope, '0.6.2')
             eligible = store.snapshots()[0]
             self.assertEqual(eligible['metrics']['first_run_setup_saved'], 1)

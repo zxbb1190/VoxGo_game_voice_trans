@@ -164,7 +164,7 @@ $relay.Run((Join-Path $Folder 'stop'))
         with patch.dict(os.environ, {'HTTPS_PROXY': self.url, 'HTTP_PROXY': self.url,
                                     'NO_PROXY': '127.0.0.1,localhost'}), patch('socket.create_connection', loopback_only):
             with self.assertRaises(OSError):
-                HTTPTransport()('POST', '/v1/telemetry/sync',
+                HTTPTransport('https://telemetry.example')('POST', '/v1/telemetry/sync',
                     {'schema_version': 2, 'metrics': {f'fixture_{i}': 0 for i in range(63)}})
         status, body = self.send_headers_only({'metrics': {'fixture_62': 0}}, '/v1/telemetry/sync')
         self.assertEqual(status, 403)

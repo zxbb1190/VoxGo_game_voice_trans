@@ -5,18 +5,16 @@ import random
 import threading
 import time
 import urllib.error
-from voxgo import network
 import urllib.request
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 from pathlib import Path
 
+from voxgo import network, package_info
 from .aggregation import AggregateStore
 from .consent import may_upload, normalize_consent
 from .debug import AnalyticsDebug
 from .language_usage import language_usage_allowed
-
-API_ROOT = 'https://api.voxgo.cn'
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -25,13 +23,31 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class HTTPTransport:
-    def __init__(self, api_root=API_ROOT):
+    @classmethod
+    def from_package(cls):
+        origin = package_info.TELEMETRY_ORIGIN
+        return cls(origin, credential=package_info.TELEMETRY_CREDENTIAL) if origin else None
+
+    def __init__(self, api_root, *, credential=None):
         parsed = urlsplit(api_root)
         if (parsed.scheme != 'https' or not parsed.hostname or parsed.username
                 or parsed.password or parsed.query or parsed.fragment
-                or parsed.path not in ('', '/')):
+                or parsed.path.rstrip('/') not in ('', '/community', '/official')):
             raise ValueError('invalid HTTPS API origin')
         self.api_root = api_root.rstrip('/')
+        if (parsed.path.rstrip('/') == '/official') != bool(credential):
+            raise ValueError('Official telemetry requires a scoped build credential')
+        if credential and self.api_root != 'https://api.voxgo.cn/official':
+            raise ValueError('Invalid official telemetry origin')
+        self._credential = credential
+
+    def accepts_snapshot(self, payload):
+        # Older queued versions may still run after rollback. Keep their data
+        # queued for that build without blocking this build's current snapshots.
+        if not self._credential:
+            return True
+        from voxgo.app_info import APP_VERSION
+        return (payload['app_version'], payload['package_type']) == (APP_VERSION, package_info.package_type())
 
     def __call__(self, method, path, payload=None):
         endpoint, _, query = path.partition('?')
@@ -43,6 +59,8 @@ class HTTPTransport:
         body = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode() if payload else None
         request = urllib.request.Request(self.api_root + path, data=body, method=method,
             headers={'Content-Type': 'application/json', 'Accept': 'application/json'})
+        if self._credential:
+            request.add_unredirected_header('Authorization', 'Bearer ' + self._credential)
         opener = network.build_opener(NoRedirect())
         try:
             # Background uploads need time for the Worker and D1 acknowledgement.
@@ -80,7 +98,7 @@ class RemoteUploader:
         self.debug = AnalyticsDebug(self.root)
         self.consent_getter = consent_getter
         self.app_version = app_version
-        self.transport = transport or HTTPTransport()
+        self.transport = transport if transport is not None else HTTPTransport.from_package()
         if not 2.0 <= startup_delay <= 5.0:
             raise ValueError('startup_delay must be between 2 and 5 seconds')
         self.startup_delay = float(startup_delay)
@@ -88,12 +106,12 @@ class RemoteUploader:
         self.stopped = threading.Event()
         self.next_attempt = 0
         self.thread = threading.Thread(target=self._run, name='telemetry-uploader', daemon=True)
-        if start:
+        if start and self.transport is not None:
             self.thread.start()
 
     def allowed(self):
         try:
-            return not self.stopped.is_set() and may_upload(self.consent_getter(), True)
+            return self.transport is not None and not self.stopped.is_set() and may_upload(self.consent_getter(), True)
         except Exception:
             return False
 
@@ -222,7 +240,10 @@ class RemoteUploader:
                     self.debug.update(skip_reason='not_sampled')
                     return
                 started = time.monotonic()
-                for payload in store.snapshots()[:7]:
+                snapshots = store.snapshots()
+                if isinstance(self.transport, HTTPTransport):
+                    snapshots = [p for p in snapshots if self.transport.accepts_snapshot(p)]
+                for payload in snapshots[:7]:
                     if not self.allowed() or time.monotonic() - started > 10:
                         self.debug.update(persist=self.allowed(), skip_reason=
                             'consent_or_stopped' if not self.allowed() else 'round_time_limit')

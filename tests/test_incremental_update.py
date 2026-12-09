@@ -24,6 +24,39 @@ from voxgo.update.checker import UpdateCheckResult, UpdateSettings
 from voxgo.update.runtime import UpdateRuntime
 from voxgo.update.patch_client import installed, stage
 from voxgo.update.patches import APP, METADATA, WORK, encoded, file_hash, verify_route
+from voxgo.update.startup_window import StartupWindow, _LABELS, _progress
+
+
+class StartupWindowTests(unittest.TestCase):
+    def test_start_and_recovery_do_not_repeat_brand_or_invent_percentages(self):
+        for phase in ("start", "restore"):
+            self.assertTrue(all("VoxGo" not in text for text in _LABELS[phase]))
+            first, second = (_progress(phase, 95, now) for now in (0.25, 0.75))
+            self.assertEqual(first[0], "")
+            self.assertNotEqual(first[1], second[1])
+            for _, left, right in (first, second):
+                self.assertTrue(0 <= left < right <= 100)
+
+    def test_last_frame_is_painted_and_held_even_if_child_is_already_ready(self):
+        with patch("voxgo.update.startup_window._language", return_value=0):
+            window = StartupWindow(Path("."))
+        gui, draw = Mock(), Mock()
+        gui.IsWindow.side_effect = [True] * 60 + [False]
+        window.report("done", 100)
+        window.closed.set()
+        with patch("voxgo.update.startup_window.time") as clock:
+            clock.monotonic.side_effect = lambda: sum(c.args[0] for c in clock.sleep.call_args_list)
+            window._animate(gui, 42, draw)
+            self.assertGreaterEqual(clock.monotonic(), 0.5)
+            self.assertLess(clock.monotonic(), 1)
+        draw.assert_called_once_with("更新完成", "100%", 0, 100)
+        gui.SetWindowText.assert_called_once_with(42, "VoxGo · 更新完成 · 100%")
+        gui.UpdateWindow.assert_called_once_with(42)
+
+    def test_progress_stays_below_completion_until_commit(self):
+        self.assertEqual(_progress("verify", 48, 0), ("48%", 0, 48))
+        self.assertEqual(_progress("trial", 92, 0), ("92%", 0, 92))
+        self.assertEqual(_progress("trial", 100, 0), ("99%", 0, 99))
 
 
 @unittest.skipUnless(os.name == 'nt', 'Windows file locking')

@@ -38,6 +38,7 @@ class LifecycleIntegrationTests(unittest.TestCase):
             self.assertLess(elapsed, .5)
             self.assertTrue(marker_cleared, 'clean exit must be durable even while the usage snapshot is blocked')
 
+    @patch('voxgo.package_info.TELEMETRY_ORIGIN', 'https://telemetry.example')
     def test_live_remote_collector_reauthorization_cannot_report_its_own_exit(self):
         with tempfile.TemporaryDirectory() as folder, patch('voxgo.analytics.uploader.RemoteUploader'):
             root = Path(folder)
@@ -45,7 +46,7 @@ class LifecycleIntegrationTests(unittest.TestCase):
             config = SimpleNamespace(telemetry_consent='allowed', telemetry_consent_version=CONSENT_VERSION,
                                      telemetry_epoch=epoch)
             (root / 'telemetry_consent.json').write_text(json.dumps(vars(config)), encoding='utf-8')
-            scope = root / 'analytics-remote' / epoch
+            scope = root / 'analytics-remote' / 'community' / epoch
             analytics = AuthorizedAnalytics(root, '0.6.1', lambda: config)
             first = analytics.remote
             first._start_lifecycle()
@@ -91,6 +92,7 @@ class LifecycleIntegrationTests(unittest.TestCase):
                 collector._thread.join(3)
             self.assertFalse(list(root.rglob('*.json')))
 
+    @patch('voxgo.package_info.TELEMETRY_ORIGIN', 'https://telemetry.example')
     def test_durable_revocation_at_shutdown_releases_live_full_marker_without_clean_exit(self):
         with tempfile.TemporaryDirectory() as folder, patch('voxgo.analytics.uploader.RemoteUploader'):
             root = Path(folder)

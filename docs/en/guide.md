@@ -26,6 +26,10 @@ OPUS-MT models (Apache-2.0) run locally with CPU int8 inference and do not requi
 
 ### Installing App Updates
 
+Upgrading from 0.6.2 to 0.6.3 requires a full download to replace the launcher. Open `VoxGo.exe` and wait for the startup window to close. Opening VoxGo again brings back the existing window.
+
+For later compatible updates, “Patch ready for next launch” means the download is complete. Quit VoxGo from the tray, reopen it and wait for the update to finish. Check the installed version under **Settings → About**. A full download remains available when there is no compatible patch.
+
 When an update appears, click **Download Update**, wait for SHA256 verification, then click **Install and Restart**. The updater waits for VoxGo to exit, replaces the application, preserves settings/models/CUDA runtime, and restarts. Failed replacement or detected startup failure triggers an attempt to restore the old installation. Source checkouts continue to use the download page.
 
 The old installation remains in a sibling `.backup-*` directory for recovery; remove it manually after confirming the new version works. Installation requires a writable application location and space for both versions. Version 0.4.2 cannot install updates itself: the first upgrade to a version supporting this feature remains manual.
@@ -115,6 +119,16 @@ The settings dialog can enable debug mode. The app writes latency information to
 3. The phone receives translation results in real time.
 
 ## Translation and configuration
+
+### Network proxy
+
+Choose a connection in the first-run wizard or under **Settings → Translation → Network proxy**.
+
+- **Use system proxy** follows your system settings for the destination.
+- **Manual HTTP proxy** connects through a running proxy. For a local proxy, enter `127.0.0.1` as the host. Enter the HTTP or mixed port shown in your proxy app separately, for example `7890`. Leave the protocol, port and API path out of the host field.
+- **Direct connection** bypasses system proxies. Translation servers on loopback addresses always connect directly.
+
+Keep the translation API endpoint unchanged and select **Test translation**. If the proxy is unreachable, check that it is running and that its port accepts HTTP. You can leave the proxy enabled when switching back to offline translation. If model files are missing, run the offline repair check and wait for test translations in both directions to succeed.
 
 ### Configure a translation API manually
 Copy the example config first:
@@ -357,6 +371,8 @@ python -m unittest discover -s tests
 Manual troubleshooting scripts live in `diagnostics/`, including import checks, translation API checks, and mobile QR generation. Scripts that call real APIs read the local `config.json` and are not part of normal startup or packaging.
 
 ## Usage Statistics and Privacy
+
+Source runs and third-party packages send Basic statistics through a separate community endpoint. The dashboard groups these reports under unknown builds. Full statistics follow the same consent settings.
 
 Basic statistics are always enabled to count Daily Active Installations using identifiers that are not linked across UTC dates. They include version, package edition, same-day first-run status, setup completion, and the Full statistics state and source. These are installation counts, not unique people or cross-day retention. The receiving service sees the network IP but does not store it in D1.
 

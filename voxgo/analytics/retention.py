@@ -18,6 +18,16 @@ def _uuid(value):
         return False
 
 
+def is_link(path):
+    try:
+        info = path.lstat()
+        return (stat.S_ISLNK(info.st_mode) or bool(
+            getattr(info, 'st_file_attributes', 0) &
+            getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 1024)))
+    except OSError:
+        return False
+
+
 def cleanup_remote(root, current_epoch):
     """Keep the current consent epoch and seven UTC days of bounded shards.
 
@@ -49,15 +59,6 @@ def cleanup_remote(root, current_epoch):
             return path.lstat().st_mode
         except OSError:
             return 0
-
-    def is_link(path):
-        try:
-            info = path.lstat()
-            return (stat.S_ISLNK(info.st_mode) or bool(
-                getattr(info, 'st_file_attributes', 0) &
-                getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 1024)))
-        except OSError:
-            return False
 
     def unlink(path):
         try:
