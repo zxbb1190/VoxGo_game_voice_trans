@@ -1,0 +1,225 @@
+"""Settings, geometry and native-window boundaries for the dark desktop UI."""
+import os
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PyQt5.QtCore import QEvent, QPoint, Qt
+from PyQt5.QtGui import QMouseEvent
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import QApplication, QScrollArea, QTabWidget
+
+from voxgo.config.loader import apply_section_data, default_app_config, serialize_user_settings
+from voxgo.config.models import OverlayConfig
+from voxgo.ui.overlay_window import GameOverlay
+
+
+class OverlayPolishTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        cursor = patch('voxgo.ui.overlay_presentation.QCursor')
+        self.cursor = cursor.start()
+        self.addCleanup(cursor.stop)
+        self.cursor.pos.return_value = QPoint(-10000, -10000)
+        self.w = GameOverlay()
+        self.w.show()
+        self.pump()
+
+    def tearDown(self):
+        if self.w._settings_dialog:
+            self.w._settings_dialog.close()
+        self.w.close()
+        self.pump()
+
+    def pump(self):
+        for _ in range(4):
+            self.app.processEvents()
+
+    def drag(self, target, dx, dy):
+        local = target.rect().center()
+        start = target.mapToGlobal(local)
+        end = start + QPoint(dx, dy)
+        for kind, pos in ((QEvent.MouseButtonPress, start), (QEvent.MouseMove, end), (QEvent.MouseButtonRelease, end)):
+            event = QMouseEvent(kind, target.mapFromGlobal(pos), pos,
+                                Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton,
+                                Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton, Qt.NoModifier)
+            self.app.sendEvent(target, event)
+        self.pump()
+
+    def test_bounded_drag_and_separate_size_after_mode_changes_and_save(self):
+        w = self.w
+        self.drag(w._resize_corner, 3000, 3000)
+        self.assertEqual((w.width(), w.height()), (980, 520))
+        self.drag(w._resize_corner, -3000, -3000)
+        self.assertEqual(w.size(), w.minimumSize())
+        w.resize(570, 233)
+        w.set_compact_mode(True)
+        self.drag(w._resize_corner, -3000, -3000)
+        self.assertEqual((w.width(), w.height()), (300, 108))
+        self.drag(w._resize_corner, 3000, 3000)
+        self.assertEqual((w.width(), w.height()), (720, 320))
+        w.resize(470, 168)
+        w.set_display_mode('cinema')
+        w.set_display_mode('classic')
+        self.assertEqual((w.width(), w.height()), (470, 168))
+        w.set_compact_mode(False)
+        self.assertEqual((w.width(), w.height()), (570, 233))
+        config = default_app_config()
+        config.overlay = w.config
+        saved = serialize_user_settings(config)
+        self.assertEqual(saved['overlay']['compact_width'], 470)
+        self.assertEqual(saved['overlay']['compact_height'], 168)
+        self.assertEqual(saved['overlay']['window_width'], 570)
+        restored = default_app_config()
+        apply_section_data(restored, saved, ['overlay'])
+        self.assertEqual(restored.overlay.compact_height, 168)
+
+    def test_wrapped_source_and_invite_do_not_replace_saved_size(self):
+        from voxgo.ui.live_check import CommunityInvitation
+        w = self.w
+        w.resize(641, 275)
+        w.set_source_status("Audio source " * 15)
+        invitation = CommunityInvitation("zh-CN", lambda: None, w)
+        w._layout.addWidget(invitation)
+        self.pump()
+        self.assertTrue(invitation.isVisible())
+        w.set_compact_mode(True)
+        self.pump()
+        self.assertFalse(invitation.isVisible())
+        self.assertEqual((w.width(), w.height(), w.config.compact_height), (420, 144, 144))
+        w.resize(444, 162)
+        w.set_source_status("Audio source " * 12, attention=True)
+        self.pump()
+        self.assertEqual((w.width(), w.height()), (444, 162))
+        w.set_compact_mode(False)
+        self.pump()
+        self.assertEqual((w.width(), w.height()), (641, 275))
+
+    def test_size_and_lock_survive_settings_edits_and_toolbar_changes(self):
+        w = self.w
+        w.show_settings()
+        d = w._settings_dialog
+        w.set_compact_mode(True)
+        self.assertTrue(d.compact_mode_check.isChecked())
+        w.resize(423, 172)
+        d.font_slider.setValue(22)
+        self.assertEqual(w.size().width(), 423)
+        d.compact_mode_check.setChecked(False)
+        self.assertFalse(w._compact_active)
+        d.compact_mode_check.setChecked(True)
+        self.assertEqual(w.size().height(), 172)
+        w._toggle_lock()
+        self.assertFalse(w._resize_corner.isVisible())
+        self.assertFalse(w._resize_hit_test(w.rect().bottomRight()))
+        self.assertTrue(w._lock_button.isVisible())
+
+    def test_empty_cinema_dot_opens_on_hover_and_drag_moves_subtitle_anchor(self):
+        w = self.w
+        w.set_display_mode('cinema')
+        self.pump()
+        dot = w._cinema_handle
+        self.assertTrue(dot.isWindow() and dot.isVisible())
+        self.assertFalse(dot.testAttribute(Qt.WA_TransparentForMouseEvents))
+        self.assertFalse(w._toolbar.isVisible())
+        self.assertTrue(w.testAttribute(Qt.WA_TransparentForMouseEvents))
+        self.cursor.pos.return_value = dot.frameGeometry().center()
+        w._poll_cinema_hover()
+        self.pump()
+        self.assertTrue(w._toolbar.isVisible() and w._settings_button.isVisible())
+        bottom = w.config.cinema_bottom
+        position = dot.pos()
+        self.drag(dot, 0, -35)
+        self.assertEqual(w.config.cinema_bottom, bottom - 35)
+        self.assertEqual(dot.pos(), position - QPoint(0, 35))
+        w.set_display_mode('classic')
+        self.assertFalse(dot.isVisible())
+        w.set_display_mode('cinema')
+        self.assertEqual(w.config.cinema_bottom, bottom - 35)
+        w.hide()
+        self.assertFalse(dot.isVisible())
+
+    def test_new_invitation_during_cinema_move_keeps_the_bottom_anchor(self):
+        from voxgo.ui.live_check import CommunityInvitation
+        w = self.w
+        w.set_display_mode('cinema')
+        w.add_translation_with_id('example', 'Testing subtitles', '...')
+        w.update_translation('example', '测试字幕', True)
+        self.pump()
+        dot = w._cinema_handle
+        self.cursor.pos.return_value = dot.frameGeometry().center()
+        w._poll_cinema_hover()
+        self.pump()
+        position = dot.pos()
+        bottom = w.config.cinema_bottom
+        invitation = CommunityInvitation('zh-CN', lambda: None, w)
+        w._layout.addWidget(invitation)
+        invitation.show()
+        w.move(w.pos() - QPoint(0, 35))
+        self.pump()
+        self.assertTrue(invitation.isVisible())
+        self.assertEqual(dot.pos(), position - QPoint(0, 35))
+        self.assertEqual(w.config.cinema_bottom, bottom - 35)
+
+    def test_unlock_remains_accessible_and_pointer_outside_restores_passthrough(self):
+        w = self.w
+        w.set_display_mode('cinema')
+        w._toggle_lock()
+        self.cursor.pos.return_value = w._cinema_handle.frameGeometry().center()
+        w._poll_cinema_hover()
+        self.assertTrue(w._lock_button.isVisible())
+        self.assertFalse(w._toolbar.isVisible())
+        before = w.pos()
+        self.drag(w._cinema_handle, 0, -23)
+        self.assertEqual(w.pos(), before)
+        w._lock_button.click()
+        self.assertTrue(w._toolbar.isVisible())
+        self.cursor.pos.return_value = QPoint(-10000, -10000)
+        w._poll_cinema_hover()
+        w._cinema_hover_left_at -= 2
+        w._poll_cinema_hover()
+        self.assertTrue(w.testAttribute(Qt.WA_TransparentForMouseEvents))
+        self.assertTrue(w._cinema_handle.isVisible())
+        self.assertFalse(w._toolbar.isVisible())
+
+    def test_sidebar_keeps_all_pages_and_proxy_selection(self):
+        self.w.show_settings()
+        d = self.w._settings_dialog
+        tabs = d.findChild(QTabWidget)
+        self.assertEqual(tabs.count(), 9)
+        for i in range(9):
+            button = d.navigation.button(i)
+            button.click()
+            self.pump()
+            self.assertEqual(tabs.currentIndex(), i)
+            self.assertTrue(button.isChecked())
+            self.assertIsInstance(tabs.widget(i), QScrollArea)
+        tabs.setCurrentIndex(1)
+        self.pump()
+        self.assertTrue(d.navigation.button(1).isChecked())
+        mode = d.proxy_panel.mode
+        if mode._segments.fits(mode):
+            QTest.mouseClick(mode, Qt.LeftButton, pos=mode.rect().center())
+        else:
+            mode.setCurrentIndex(mode.findData('manual'))
+        self.assertEqual(mode.currentData(), 'manual')
+        self.assertTrue(d.proxy_panel.host.isVisible() and d.proxy_panel.port.isVisible())
+        self.assertFalse(d.translation_test_button.isHidden())
+
+    def test_existing_colors_are_preserved_until_user_requests_the_palette(self):
+        w = self.w
+        w.config.text_color = '#FF9977'
+        w.config.original_text_color = '#DCDBD2'
+        w.config.bg_color = '#101719'
+        w.show_settings()
+        d = w._settings_dialog
+        d.font_slider.setValue(21)
+        self.assertEqual(w.config.text_color, '#FF9977')
+        self.assertEqual(w.config.bg_color, '#101719')
+        d.mint_button.click()
+        self.assertEqual(w.config.text_color, OverlayConfig().text_color)
+        self.assertEqual(w.config.bg_color, OverlayConfig().bg_color)
+        self.assertEqual(w.config.font_size, 21)

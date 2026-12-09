@@ -958,6 +958,9 @@ class VoxGoApp:
         self._qt_app = QApplication.instance() or QApplication(sys.argv)
         from voxgo.i18n import set_qt_ui_language
         set_qt_ui_language(self._ui_language())
+        from voxgo.ui.theme import MessageStyle
+        self._message_style = MessageStyle(self._qt_app)
+        self._qt_app.installEventFilter(self._message_style)
         self._qt_app.setQuitOnLastWindowClosed(False)
         self._qt_app.setApplicationName(APP_NAME)
         self._qt_app.setApplicationDisplayName(APP_NAME)

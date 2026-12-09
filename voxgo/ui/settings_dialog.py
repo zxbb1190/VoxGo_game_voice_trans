@@ -19,11 +19,13 @@ from PyQt5.QtWidgets import (
     QSlider,
     QSpinBox,
     QTabWidget,
-    QVBoxLayout,
     QWidget,
 )
 
 from voxgo.ui.proxy_settings import ProxyPanel
+from voxgo.ui import settings_shell
+from voxgo.ui.theme import Segments
+from voxgo.ui.line_icons import line_icon
 from voxgo.ui.translation_status import ProbeStatus, PerformancePanel
 from voxgo.app_info import APP_NAME, APP_VERSION, APP_WEBSITE, GITHUB_URL
 from voxgo.audio.capture import (
@@ -117,7 +119,6 @@ class SettingsDialog(QDialog):
         self._init_ui()
 
     def _init_ui(self):
-        layout = QVBoxLayout()
         tabs = QTabWidget()
         appearance_form = self._make_settings_tab(tabs, _tr(self._ui_language, "外观", "Appearance"))
         translation_form = self._make_settings_tab(tabs, _tr(self._ui_language, "翻译", "Translation"))
@@ -142,20 +143,18 @@ class SettingsDialog(QDialog):
 
         self._init_about_controls(about_form)
         self._init_feedback_controls(tabs)
-        layout.addWidget(tabs, 1)
         self._init_privacy_controls(tabs)
 
-        action_row = QHBoxLayout()
         feedback_button = QPushButton(_tr(self._ui_language, "提交反馈", "Submit Feedback"))
         close_button = QPushButton(_tr(self._ui_language, "关闭", "Close"))
         feedback_button.clicked.connect(self._open_feedback_dialog)
         close_button.clicked.connect(self.close)
-        action_row.addWidget(feedback_button)
-        action_row.addStretch()
-        action_row.addWidget(close_button)
-        layout.addLayout(action_row)
-        self.setLayout(layout)
-        self.resize(780, 620)
+        settings_shell.assemble(self, tabs, feedback_button, close_button)
+        Segments(self.display_mode_combo)
+        Segments(self.audio_source_selector.mode)
+        self._subtitle_sample = settings_shell.SubtitleSample(self)
+        tabs.widget(0).widget().layout().insertWidget(0, self._subtitle_sample)
+        self._subtitle_sample.refresh()
         selected = self.audio_source_selector.mode.currentData() == "process"
         self.audio_device_combo.setEnabled(not selected)
         self.refresh_audio_button.setEnabled(not selected)
@@ -189,6 +188,7 @@ class SettingsDialog(QDialog):
         appearance_form.addRow(self.classic_appearance)
         appearance_form = QFormLayout(self.classic_appearance)
         appearance_form.setContentsMargins(0, 0, 0, 0)
+        settings_shell.form_style(appearance_form)
 
         self.opacity_slider = QSlider(Qt.Horizontal)
         self.opacity_slider.setRange(30, 100)
@@ -196,6 +196,8 @@ class SettingsDialog(QDialog):
         self.opacity_label = QLabel(f"{self.opacity_slider.value()}%")
         opacity_row = QHBoxLayout()
         opacity_row.addWidget(self.opacity_slider)
+        opacity_row.setSpacing(12)
+        self.opacity_label.setMinimumWidth(44)
         opacity_row.addWidget(self.opacity_label)
         self.opacity_slider.valueChanged.connect(lambda value: self.opacity_label.setText(f"{value}%"))
         self.opacity_slider.valueChanged.connect(self._preview_appearance)
@@ -207,6 +209,8 @@ class SettingsDialog(QDialog):
         self.bg_opacity_label = QLabel(f"{self.bg_opacity_slider.value()}%")
         bg_opacity_row = QHBoxLayout()
         bg_opacity_row.addWidget(self.bg_opacity_slider)
+        bg_opacity_row.setSpacing(12)
+        self.bg_opacity_label.setMinimumWidth(44)
         bg_opacity_row.addWidget(self.bg_opacity_label)
         self.bg_opacity_slider.valueChanged.connect(lambda value: self.bg_opacity_label.setText(f"{value}%"))
         self.bg_opacity_slider.valueChanged.connect(self._preview_appearance)
@@ -218,6 +222,8 @@ class SettingsDialog(QDialog):
         self.font_label = QLabel(f"{self.font_slider.value()}px")
         font_row = QHBoxLayout()
         font_row.addWidget(self.font_slider)
+        font_row.setSpacing(12)
+        self.font_label.setMinimumWidth(44)
         font_row.addWidget(self.font_label)
         self.font_slider.valueChanged.connect(lambda value: self.font_label.setText(f"{value}px"))
         self.font_slider.valueChanged.connect(self._preview_appearance)
@@ -225,7 +231,14 @@ class SettingsDialog(QDialog):
 
         self.text_color_btn = ColorButton(self.overlay_config.text_color, ui_language=self._ui_language)
         self.text_color_btn.color_changed.connect(self._preview_appearance)
-        appearance_form.addRow(_tr(self._ui_language, "译文颜色", "Translation Color"), self.text_color_btn)
+        colors = QHBoxLayout()
+        colors.setSpacing(10)
+        colors.addWidget(self.text_color_btn)
+        self.mint_button = QPushButton(_tr(self._ui_language, "使用薄荷配色", "Use mint colors"))
+        self.mint_button.clicked.connect(self._use_mint_colors)
+        colors.addWidget(self.mint_button)
+        colors.addStretch()
+        appearance_form.addRow(_tr(self._ui_language, "译文颜色", "Translation Color"), colors)
 
         self.original_color_btn = ColorButton(self.overlay_config.original_text_color, ui_language=self._ui_language)
         self.original_color_btn.color_changed.connect(self._preview_appearance)
@@ -244,6 +257,13 @@ class SettingsDialog(QDialog):
         self.cinema_settings.changed.connect(self._preview_appearance)
         self._refresh_appearance_groups()
 
+    def _use_mint_colors(self):
+        defaults = OverlayConfig()
+        self.text_color_btn.set_color(defaults.text_color)
+        self.original_color_btn.set_color(defaults.original_text_color)
+        self.overlay_config.bg_color = defaults.bg_color
+        self._preview_appearance()
+
     def _refresh_appearance_groups(self):
         cinema = self.display_mode_combo.currentData() == 'cinema'
         self.classic_appearance.setVisible(not cinema)
@@ -255,11 +275,16 @@ class SettingsDialog(QDialog):
         self.display_mode_combo.setCurrentIndex(1 if config.display_mode == 'cinema' else 0)
         self.display_mode_combo.blockSignals(False)
         self.cinema_settings.sync(config)
+        self.compact_mode_check.blockSignals(True)
+        self.compact_mode_check.setChecked(config.compact_mode)
+        self.compact_mode_check.blockSignals(False)
         self._refresh_appearance_groups()
+        self._subtitle_sample.refresh()
 
     def _preview_appearance(self, *args):
         self._collect_appearance_values()
         self._refresh_appearance_groups()
+        self._subtitle_sample.refresh()
         self.presentation_changed.emit(replace(self.overlay_config))
 
     def _collect_appearance_values(self):
@@ -304,7 +329,8 @@ class SettingsDialog(QDialog):
         self.translation_test_button.clicked.connect(self._test_translation)
         translation_test_row.addWidget(self.translation_test_button)
         translation_test_row.addWidget(self.translation_test_label, 1)
-        translation_form.addRow(_tr(self._ui_language, "接口测试", "API Test"), translation_test_row)
+        self.translation_test_button.setObjectName("primary")
+        self.translation_test_button.setAccessibleDescription(_tr(self._ui_language, "接口测试", "API Test"))
 
         self.model_input = QLineEdit(self.translation_config.model)
         self.model_input.setPlaceholderText("tencent/Hunyuan-MT-7B")
@@ -322,8 +348,16 @@ class SettingsDialog(QDialog):
         self._refresh_translation_provider_ui()
 
         self.proxy_panel = ProxyPanel(self.translation_config, self._ui_language)
-        translation_form.addRow(self.proxy_panel)
+        page = translation_form.parentWidget().parentWidget().layout()
+        page.insertWidget(1, self.proxy_panel)
+        page.insertLayout(2, translation_test_row)
+        action = self.api_key_input.addAction(line_icon("eye"), QLineEdit.TrailingPosition)
+        action.setToolTip("API Key")
+        action.setCheckable(True)
+        action.toggled.connect(lambda visible: self.api_key_input.setEchoMode(
+            QLineEdit.Normal if visible else QLineEdit.Password))
         self.proxy_panel.changed.connect(self._preview)
+        self.translation_test_button.setMinimumWidth(106)
         self._probe = ProbeStatus(self.translation_test_label, self, (
             self.provider_combo.currentIndexChanged, self.api_key_input.textChanged,
             self.model_input.textChanged, self.endpoint_input.textChanged,
@@ -342,6 +376,7 @@ class SettingsDialog(QDialog):
         self._fill_model_download_sources()
         self.model_download_source_combo.currentIndexChanged.connect(self._download_source_changed)
         download_source_row = QHBoxLayout()
+        download_source_row.setSpacing(9)
         download_source_row.addWidget(self.model_download_source_combo)
         download_source_row.addWidget(self.model_download_endpoint_input)
         advanced_form.addRow(_tr(self._ui_language, "模型下载源", "Model Download Source"), download_source_row)
@@ -356,7 +391,8 @@ class SettingsDialog(QDialog):
         self.refresh_audio_button = QPushButton(_tr(self._ui_language, "刷新", "Refresh"))
         self._fill_audio_devices()
         audio_row = QHBoxLayout()
-        audio_row.addWidget(self.audio_device_combo)
+        audio_row.setSpacing(9)
+        audio_row.addWidget(self.audio_device_combo, 1)
         audio_row.addWidget(self.refresh_audio_button)
         self.audio_device_combo.currentIndexChanged.connect(self._preview)
         self.refresh_audio_button.clicked.connect(self._request_audio_refresh)
@@ -385,7 +421,7 @@ class SettingsDialog(QDialog):
         audio_form.addRow(_tr(self._ui_language, "识别设备", "Recognition Device"), self.whisper_device_combo)
         self.gpu_warning = QLabel()
         self.gpu_warning.setWordWrap(True)
-        self.gpu_warning.setStyleSheet("color: #cb3434; font-weight: 600;")
+        self.gpu_warning.setStyleSheet("color: #ff958e; font-weight: 600;")
         self.gpu_warning.hide()
         audio_form.addRow(self.gpu_warning)
         self.gpu_warning_timer = QTimer(self)
@@ -414,6 +450,7 @@ class SettingsDialog(QDialog):
         self.model_retry_button.clicked.connect(lambda: self._request_model_recovery(False))
         self.model_reset_button.clicked.connect(lambda: self._request_model_recovery(True))
         recovery_row = QHBoxLayout()
+        recovery_row.setSpacing(9)
         recovery_row.addWidget(self.model_retry_button)
         recovery_row.addWidget(self.model_reset_button)
         audio_form.addRow(recovery_row)
@@ -577,10 +614,10 @@ class SettingsDialog(QDialog):
         ))
         self.update_status_label.setWordWrap(True)
         update_row = QHBoxLayout()
-        update_row.addWidget(self.update_enabled_check)
+        update_row.setSpacing(9)
         update_row.addWidget(self.update_channel_combo)
         update_row.addWidget(self.update_check_button)
-        update_row.addWidget(self.update_status_label, 1)
+        update_row.addStretch()
         about_name_label = QLabel(_tr(
             self._ui_language,
             f"{APP_NAME} 游戏语音实时翻译浮窗",
@@ -612,14 +649,16 @@ class SettingsDialog(QDialog):
         about_form.addRow(_tr(self._ui_language, "说明", "Description"), about_desc_label)
 
         about_links_label = QLabel(
-            f'<a href="{APP_WEBSITE}">Website</a> · <a href="{GITHUB_URL}">GitHub</a> · '
-            f'<a href="{GITHUB_URL}/releases/latest">Release</a>'
+            f'<a style="color:#73e3be" href="{APP_WEBSITE}">Website</a> · <a style="color:#73e3be" href="{GITHUB_URL}">GitHub</a> · '
+            f'<a style="color:#73e3be" href="{GITHUB_URL}/releases/latest">Release</a>'
         )
         about_links_label.setOpenExternalLinks(True)
         about_links_label.setTextInteractionFlags(Qt.TextBrowserInteraction)
         about_form.addRow(_tr(self._ui_language, "链接", "Links"), about_links_label)
 
+        about_form.addRow(self.update_enabled_check)
         about_form.addRow(_tr(self._ui_language, "检查更新", "Updates"), update_row)
+        about_form.addRow(self.update_status_label)
 
     def _init_feedback_controls(self, tabs):
         from voxgo.app_info import GITHUB_ISSUES_URL, KOOK_URL, DISCORD_URL
@@ -667,7 +706,7 @@ class SettingsDialog(QDialog):
         privacy_notice = QLabel('?')
         privacy_notice.setFixedSize(16, 16)
         privacy_notice.setAlignment(Qt.AlignCenter)
-        privacy_notice.setStyleSheet('color: #666; border: 1px solid #999; border-radius: 8px;')
+        privacy_notice.setStyleSheet('color: #aec4d7; border: 1px solid #788a9e; border-radius: 8px;')
         privacy_notice.setToolTip('<qt>' + _tr(self._ui_language, telemetry_summary(False), telemetry_summary(True)) + '</qt>')
         privacy_notice.setAccessibleName(_tr(self._ui_language, '隐私说明', 'Privacy information'))
         self.telemetry_consent_check = QCheckBox(_tr(self._ui_language,
@@ -684,16 +723,7 @@ class SettingsDialog(QDialog):
         self.privacy_notice = privacy_notice
 
     def _make_settings_tab(self, tabs: QTabWidget, title: str) -> QFormLayout:
-        page = QWidget()
-        page_layout = QVBoxLayout()
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignRight)
-        form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
-        page_layout.addLayout(form)
-        page_layout.addStretch()
-        page.setLayout(page_layout)
-        tabs.addTab(page, title)
-        return form
+        return settings_shell.add_page(tabs, title)
 
     def _close_action_changed(self):
         self.app_config.close_action = self.close_action_combo.currentData()

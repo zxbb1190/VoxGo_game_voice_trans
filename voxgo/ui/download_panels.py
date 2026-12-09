@@ -91,6 +91,8 @@ class LocalModelRequiredDialog(QDialog):
 
     def __init__(self, language, downloading=False, parent=None):
         super().__init__(parent)
+        from voxgo.ui.theme import style_dialog
+        style_dialog(self)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setWindowTitle(ui_text(language, "本地翻译模型尚未准备好", "Local translation model is not ready"))
         layout = QVBoxLayout(self)

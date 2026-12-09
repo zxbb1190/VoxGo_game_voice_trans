@@ -30,6 +30,8 @@ HELP_SECTIONS = (
 class DetectionHelpDialog(QDialog):
     def __init__(self, language, parent=None):
         super().__init__(parent)
+        from voxgo.ui.theme import style_dialog
+        style_dialog(self)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setWindowTitle(ui_text(language, "自动检测帮助", "Diagnostics help"))
         self.resize(650, 540)

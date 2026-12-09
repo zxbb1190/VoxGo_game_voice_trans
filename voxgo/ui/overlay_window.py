@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Callable, List, Optional
 
 from loguru import logger
-from PyQt5.QtCore import Qt, QEvent, QPoint, QRect, QTimer, QObject, pyqtSignal
+from PyQt5.QtCore import QSize, Qt, QEvent, QPoint, QRect, QTimer, QObject, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPen, QBrush, QTextDocument, QCursor
 from PyQt5.QtWidgets import (
     QApplication,
@@ -54,7 +54,9 @@ from voxgo.ui.dialogs import (
     FullscreenHelpDialog,
     UpdatePromptDialog,
 )
-from voxgo.ui.icons import _make_icon
+from voxgo.ui.line_icons import line_icon as _make_icon
+from voxgo.ui.theme import MINT, MUTED, Wave, add_chevrons
+from voxgo.ui.overlay_handles import CinemaHandle, ResizeCorner
 from voxgo.ui.model_preparation_status import ModelPreparationStatus
 from voxgo.ui.qr_widget import QrCodeWidget
 from voxgo.ui.settings_dialog import SettingsDialog
@@ -106,6 +108,14 @@ class ClassicSubtitleLabel(QLabel):
     def paintEvent(self, event):
         super().paintEvent(event)
         item = self.item
+        if item and getattr(self, 'accent', ''):
+            painter = QPainter(self)
+            painter.setPen(Qt.NoPen)
+            painter.setOpacity(item.opacity)
+            painter.setBrush(QColor(self.accent))
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.drawRoundedRect(0, 3, 3, min(18, self.height() - 6), 1.5, 1.5)
+            painter.end()
         if item and not item.presentation_counted and item.copyable and item.opacity > 0 and self.isVisible():
             self.subtitle_painted.emit(item)
 
@@ -127,6 +137,14 @@ class OverlaySignals(QObject):
     refresh_audio_devices = pyqtSignal()
     update_checking = pyqtSignal(bool)
     update_check_result = pyqtSignal(object, bool)
+
+class _OverlayLayout(QVBoxLayout):
+    def hasHeightForWidth(self):
+        # On Windows Qt can otherwise resize the entire tool window when a
+        # wrapped status changes, overwriting the user's chosen overlay size.
+        # Cinema computes its own height around a stable bottom anchor.
+        return False
+
 
 class GameOverlay(OverlayPresentation, QWidget):
     """游戏浮窗叠加层"""
@@ -169,6 +187,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         self.config = config or OverlayConfig()
         normalize_overlay_display(self.config)
         self._active_display_mode = 'classic'
+        self._compact_active = bool(self.config.compact_mode)
         self._subtitle_sequence = 0
         self._cinema_translation = None
         self._cinema_hovered = False
@@ -241,13 +260,13 @@ class GameOverlay(OverlayPresentation, QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         compact = bool(getattr(self.config, "compact_mode", False))
-        self.setMinimumSize(260 if compact else 360, 92 if compact else 150)
+        self.setMinimumSize(300 if compact else 420, 108 if compact else 160)
         self.setMaximumSize(980, 520)
 
         self._restore_window_geometry()
 
         # 主布局
-        self._layout = QVBoxLayout()
+        self._layout = _OverlayLayout()
         self._layout.setContentsMargins(10, 8, 10, 10)
         self._layout.setSpacing(6)
         self.setLayout(self._layout)
@@ -257,8 +276,10 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._toolbar.setObjectName("toolbar")
         toolbar_layout = QHBoxLayout()
         toolbar_layout.setContentsMargins(2, 0, 2, 0)
-        toolbar_layout.setSpacing(6)
+        toolbar_layout.setSpacing(3)
         self._toolbar.setLayout(toolbar_layout)
+        self._wave = Wave()
+        toolbar_layout.addWidget(self._wave)
 
         ui_language = self._ui_language()
         self._source_lang_combo = self._create_language_combo(_tr(ui_language, "识别语言", "Recognition Language"))
@@ -267,7 +288,7 @@ class GameOverlay(OverlayPresentation, QWidget):
 
         self._swap_lang_button = QToolButton()
         self._swap_lang_button.setObjectName("languageSwapButton")
-        self._swap_lang_button.setIcon(_make_icon("swap", self.config.original_text_color))
+        self._swap_lang_button.setIcon(_make_icon("swap", MUTED))
         self._swap_lang_button.setToolTip(_tr(ui_language, "交换识别语言和翻译目标语言", "Swap recognition and target languages"))
         self._swap_lang_button.setFixedSize(28, 24)
         self._swap_lang_button.setCursor(Qt.PointingHandCursor)
@@ -317,7 +338,7 @@ class GameOverlay(OverlayPresentation, QWidget):
 
         self._qr_button = QToolButton()
         self._qr_button.setObjectName("qrButton")
-        self._qr_button.setIcon(_make_icon("qr", self.config.text_color))
+        self._qr_button.setIcon(_make_icon("qr", MUTED))
         self._qr_button.setToolTip(_tr(ui_language, "手机二维码", "Mobile QR Code"))
         self._qr_button.setFixedSize(28, 24)
         self._qr_button.setCursor(Qt.PointingHandCursor)
@@ -326,7 +347,7 @@ class GameOverlay(OverlayPresentation, QWidget):
 
         self._settings_button = QToolButton()
         self._settings_button.setObjectName("settingsButton")
-        self._settings_button.setIcon(_make_icon("settings", self.config.text_color))
+        self._settings_button.setIcon(_make_icon("settings", MUTED))
         self._settings_button.setToolTip(_tr(ui_language, "浮窗设置", "Overlay Settings"))
         self._settings_button.setFixedSize(28, 24)
         self._settings_button.setCursor(Qt.PointingHandCursor)
@@ -343,7 +364,7 @@ class GameOverlay(OverlayPresentation, QWidget):
 
         self._quit_button = QToolButton()
         self._quit_button.setObjectName("quitButton")
-        self._quit_button.setIcon(_make_icon("close", self.config.text_color))
+        self._quit_button.setIcon(_make_icon("close", MUTED))
         self._quit_button.setToolTip(_tr(ui_language, "关闭", "Close"))
         self._quit_button.setFixedSize(28, 24)
         self._quit_button.setCursor(Qt.PointingHandCursor)
@@ -353,7 +374,12 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._lock_slot = QWidget()
         self._lock_slot.setFixedSize(28, 24)
         toolbar_layout.addWidget(self._lock_slot)
+        toolbar_layout.removeWidget(self._lock_slot)
+        toolbar_layout.insertWidget(toolbar_layout.indexOf(self._settings_button), self._lock_slot)
+        for button in self._toolbar.findChildren(QToolButton):
+            button.setIconSize(QSize(18, 18))
         self._layout.addWidget(self._toolbar)
+        add_chevrons(self._toolbar)
 
         self._language_notice = QLabel()
         self._language_notice.setWordWrap(True)
@@ -368,20 +394,26 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._model_preparation_status = ModelPreparationStatus(
             lambda: SimpleNamespace(app=self.app_config, whisper=self.whisper_config), self)
         self._layout.addWidget(self._model_preparation_status)
-        source_row = QHBoxLayout()
         self._source_status = QLabel()
         self._source_status.setTextFormat(Qt.PlainText)
         self._source_status.setWordWrap(True)
+        self._source_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._source_status.setStyleSheet("color: #B7C4D8; font-size: 11px;")
-        source_row.addWidget(self._source_status, 1)
-        self._layout.addLayout(source_row)
+        self._layout.addWidget(self._source_status)
 
         self._lock_button = OverlayLockButton(self)
+        self._lock_button.setIconSize(QSize(18, 18))
+        self._cinema_handle = CinemaHandle(self)
+        self._resize_corner = ResizeCorner(self)
 
         self._qr_popup = QFrame(None)
         self._qr_popup.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self._qr_popup.setAttribute(Qt.WA_ShowWithoutActivating)
         self._qr_popup.setObjectName("qrPopup")
+        self._qr_popup.setStyleSheet("""
+            QFrame#qrPopup { background:#17222e; border:1px solid #405365; border-radius:9px; }
+            QLabel#qrUrl { color:#c6d5e3; font-size:11px; }
+        """)
         self._qr_popup.installEventFilter(self)
         qr_layout = QVBoxLayout()
         qr_layout.setContentsMargins(8, 8, 8, 8)
@@ -441,7 +473,7 @@ class GameOverlay(OverlayPresentation, QWidget):
             copy_button.setObjectName("copyTranslationButton")
             copy_button.setFixedSize(22, 22)
             copy_button.setCursor(Qt.PointingHandCursor)
-            copy_button.setIcon(_make_icon("copy", self.config.text_color))
+            copy_button.setIcon(_make_icon("copy", MUTED))
             copy_button.clicked.connect(lambda checked=False, index=i: self._copy_translation_at(index))
             copy_button.hide()
             row.installEventFilter(self)
@@ -491,8 +523,7 @@ class GameOverlay(OverlayPresentation, QWidget):
             self._restore_cinema_geometry()
             return
         primary = QApplication.primaryScreen().availableGeometry()
-        width = max(260, min(980, int(getattr(self.config, "window_width", 500) or 500)))
-        height = max(92, min(520, int(getattr(self.config, "window_height", 200) or 200)))
+        width, height = self._preferred_overlay_size()
         self.resize(width, height)
         x = getattr(self.config, "window_x", None)
         y = getattr(self.config, "window_y", None)
@@ -577,8 +608,12 @@ class GameOverlay(OverlayPresentation, QWidget):
             self.config.cinema_x = int(self.x())
             self.config.cinema_bottom = int(self.y() + self.height())
             return
-        self.config.window_width = int(self.width())
-        self.config.window_height = int(self.height())
+        if self._compact_active:
+            self.config.compact_width = self.width()
+            self.config.compact_height = self.height()
+        else:
+            self.config.window_width = self.width()
+            self.config.window_height = self.height()
         self.config.window_x = int(self.x())
         self.config.window_y = int(self.y())
 
@@ -587,71 +622,37 @@ class GameOverlay(OverlayPresentation, QWidget):
             QLabel {{
                 font-family: "{self.config.font_family}";
             }}
-            QLabel#title {{
-                color: {self.config.original_text_color};
-                font-size: {max(10, self.config.font_size - 4)}px;
-                padding: 0 2px;
+            QFrame#toolbar {{
+                background: transparent;
+                border: none;
+                border-bottom: 1px solid rgba(107, 137, 164, 65);
+            }}
+            QFrame#toolbar[cinema="true"] {{
+                background: rgba(19, 28, 37, 245);
+                border: 1px solid #405363;
+                border-radius: 9px;
             }}
             QComboBox#languageCombo {{
-                color: {self.config.original_text_color};
-                background: transparent;
-                border: 0;
-                padding: 1px 9px 1px 1px;
-                font-size: {max(10, self.config.font_size - 3)}px;
+                color:#e6edf5; background:transparent; border:0; border-radius:5px;
+                padding:1px 13px 1px 3px; font-size:13px; font-weight:600;
             }}
-            QComboBox#languageCombo:hover {{
-                background: rgba(255, 255, 255, 24);
+            QComboBox#languageCombo::drop-down {{ border:0; width:14px; }}
+            QComboBox#languageCombo QAbstractItemView {{
+                background:#192532; color:#e4eef7; selection-background-color:#254641;
+                selection-color:#83ecc7; padding:5px; border:1px solid #384a5e;
             }}
-            QComboBox#languageCombo::drop-down {{
-                border: 0;
-                width: 10px;
+            QFrame#toolbar QToolButton, QToolButton#copyTranslationButton {{
+                background:transparent; border:none; border-radius:6px;
             }}
-            QToolButton#languageSwapButton {{
-                background: transparent;
-                border: 0;
-                border-radius: 4px;
-            }}
-            QToolButton#languageSwapButton:hover {{
-                background: rgba(255, 255, 255, 28);
-            }}
-            QToolButton#pauseButton, QToolButton#compactButton, QToolButton#qrButton,
-            QToolButton#settingsButton, QToolButton#quitButton, QToolButton#displayModeButton {{
-                background: rgba(18, 24, 33, 150);
-                border: 1px solid {self.config.text_color};
-                border-radius: 4px;
-            }}
-            QToolButton#pauseButton:hover, QToolButton#compactButton:hover, QToolButton#qrButton:hover,
-            QToolButton#settingsButton:hover, QToolButton#quitButton:hover, QToolButton#displayModeButton:hover {{
-                background: rgba(40, 60, 48, 210);
-            }}
+            QFrame#toolbar QToolButton:hover, QToolButton#copyTranslationButton:hover,
+            QComboBox#languageCombo:hover {{ background:#293a4b; }}
+            QToolButton#quitButton:hover {{ background:#703844; }}
             QLabel#pausedStatus {{
-                color: #FFE3A3;
-                background: rgba(190, 96, 20, 190);
-                border: 1px solid #FFB547;
-                border-radius: 4px;
-                padding: 1px 7px;
-                font-size: {max(10, self.config.font_size - 4)}px;
-                font-weight: 600;
+                color:#ffdc9f; background:#473826; border-radius:5px; padding:3px 6px; font-size:12px;
             }}
             QLabel#providerStatus {{
-                color: {self.config.original_text_color};
-                background: rgba(18, 24, 33, 125);
-                border-radius: 4px;
-                padding: 1px 4px;
-                font-size: {max(10, self.config.font_size - 4)}px;
-            }}
-            QToolButton#copyTranslationButton {{
-                background: rgba(18, 24, 33, 160);
-                border: 0;
-                border-radius: 4px;
-            }}
-            QToolButton#copyTranslationButton:hover {{
-                background: rgba(40, 60, 48, 210);
-            }}
-            QFrame#qrPopup {{
-                background: rgba(255, 255, 255, 245);
-                border: 1px solid #D7DFEA;
-                border-radius: 6px;
+                color:#78e6c2; background:#1b3938; border-radius:6px;
+                padding:3px 7px; font-size:12px; font-weight:600;
             }}
             QScrollArea#translationScrollArea {{
                 background: transparent;
@@ -670,15 +671,12 @@ class GameOverlay(OverlayPresentation, QWidget):
                 border-radius: 3px;
                 min-height: 18px;
             }}
+            QScrollArea#translationScrollArea QScrollBar::add-page:vertical,
+            QScrollArea#translationScrollArea QScrollBar::sub-page:vertical {{ background: transparent; }}
             QScrollArea#translationScrollArea QScrollBar::add-line:vertical,
             QScrollArea#translationScrollArea QScrollBar::sub-line:vertical {{
                 height: 0;
                 border: 0;
-            }}
-            QLabel#qrUrl {{
-                color: #1B2430;
-                font-size: 10px;
-                background: transparent;
             }}
         """)
         if hasattr(self, "_source_lang_combo"):
@@ -715,10 +713,12 @@ class GameOverlay(OverlayPresentation, QWidget):
     def _fit_language_combo_width(self, combo: QComboBox):
         combo.ensurePolished()
         metrics = combo.fontMetrics()
-        text_width = max(
+        popup_width = max(
             metrics.horizontalAdvance(combo.itemText(index))
             for index in range(combo.count())
         )
+        combo.view().setMinimumWidth(popup_width + 40)
+        text_width = metrics.horizontalAdvance(combo.currentText())
         combo.setFixedWidth(text_width + 18)
         option = QStyleOptionComboBox()
         combo.initStyleOption(option)
@@ -742,6 +742,7 @@ class GameOverlay(OverlayPresentation, QWidget):
             self._fit_language_combo_width(self._target_lang_combo)
         finally:
             self._syncing_language_controls = False
+        self._fit_toolbar()
         self._refresh_language_notice()
 
     def _refresh_language_notice(self):
@@ -803,12 +804,50 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._qr_popup.setToolTip(url)
         self._qr_popup.adjustSize()
 
+    def _fit_toolbar(self):
+        if not hasattr(self, '_quit_button'):
+            return
+        toolbar = self._toolbar
+        layout = toolbar.layout()
+        cinema = self.is_cinema()
+        if toolbar.property('cinema') != cinema:
+            toolbar.setProperty('cinema', cinema)
+            toolbar.style().unpolish(toolbar)
+            toolbar.style().polish(toolbar)
+            toolbar.update()
+        compact = self._compact_active and not cinema
+        spacing = 2 if compact or self.width() < 490 else 4
+        layout.setSpacing(spacing)
+        layout.setContentsMargins(6 if cinema else 1, 5 if cinema else 0,
+                                  6 if cinema else 1, 5 if cinema else 7)
+        available = self.width() - (20 if compact or cinema else 30)
+        fixed = (6 if cinema else 7) * (28 + spacing) + (15 if cinema else 4)
+        if not compact:
+            fixed += self._source_lang_combo.width() + self._target_lang_combo.width() + 28 + 3 * spacing
+        room = available - fixed
+        pause_width = self._paused_status_label.sizeHint().width() + 8
+        pause = self._paused and (room >= pause_width or self.width() >= 500)
+        self._paused_status_label.setVisible(pause)
+        if pause:
+            room -= self._paused_status_label.sizeHint().width() + spacing
+        show_provider = room >= self._provider_label.sizeHint().width() + spacing
+        self._provider_label.setVisible(show_provider)
+        if show_provider:
+            room -= self._provider_label.sizeHint().width() + spacing
+        self._wave.setVisible(room >= 32)
+        if not compact:
+            min_width = fixed + (20 if cinema else 30) + (pause_width if pause else 0)
+            self.setMinimumWidth(max(320 if cinema else 420, min_width))
+
     def _refresh_control_state(self):
         ui_language = self._ui_language()
+        if hasattr(self, "_cinema_handle"):
+            self._cinema_handle.setAccessibleName(_tr(ui_language, "拖动圆点移动字幕，悬停展开工具栏。",
+                                                     "Drag to move subtitles. Hover for controls."))
         self._refresh_display_mode_button()
         self.refresh_translation_mode()
         if hasattr(self, "_pause_button"):
-            self._pause_button.setIcon(_make_icon("play" if self._paused else "pause", self.config.text_color))
+            self._pause_button.setIcon(_make_icon("play" if self._paused else "pause", "#edbf7d" if self._paused else MUTED))
             self._pause_button.setToolTip(_tr(
                 ui_language,
                 "恢复翻译" if self._paused else "暂停翻译",
@@ -816,10 +855,10 @@ class GameOverlay(OverlayPresentation, QWidget):
             ))
         if hasattr(self, "_paused_status_label"):
             self._paused_status_label.setText(_tr(ui_language, "已暂停", "PAUSED"))
-            self._paused_status_label.setVisible(self._paused and self.width() >= 500)
+        self._fit_toolbar()
         if hasattr(self, "_compact_button"):
             compact = bool(getattr(self.config, "compact_mode", False))
-            self._compact_button.setIcon(_make_icon("expand" if compact else "compact", self.config.text_color))
+            self._compact_button.setIcon(_make_icon("expand" if compact else "compact", MINT if compact else MUTED))
             self._compact_button.setToolTip(_tr(
                 ui_language,
                 "退出紧凑浮窗" if compact else "紧凑浮窗",
@@ -842,7 +881,7 @@ class GameOverlay(OverlayPresentation, QWidget):
     def _refresh_display_mode_button(self):
         if not hasattr(self, '_display_mode_button'):
             return
-        self._display_mode_button.setIcon(_make_icon('subtitles', self.config.text_color))
+        self._display_mode_button.setIcon(_make_icon('subtitles', MUTED))
         label = _tr(self._ui_language(), '切换为经典浮窗' if self.is_cinema() else '切换为电影字幕',
                     'Switch to classic overlay' if self.is_cinema() else 'Switch to cinema subtitles')
         hotkey = str(getattr(self.hotkeys, 'toggle_display_mode', '') or '').strip()
@@ -892,8 +931,11 @@ class GameOverlay(OverlayPresentation, QWidget):
         if bool(getattr(self.config, "compact_mode", False)) == compact:
             self._refresh_compact_mode()
             return
+        self._remember_window_geometry()
         self.config.compact_mode = compact
         self._refresh_compact_mode()
+        self._sync_presentation_dialog()
+        self.presentation_changed.emit()
         self._notify_settings_changed()
 
     def _refresh_compact_mode(self):
@@ -907,11 +949,28 @@ class GameOverlay(OverlayPresentation, QWidget):
         ):
             if widget:
                 widget.setVisible(not compact)
-        self._layout.setContentsMargins(7 if compact else 10, 5 if compact else 8, 7 if compact else 10, 7 if compact else 10)
-        self._layout.setSpacing(3 if compact else 6)
-        self._content_layout.setSpacing(2 if compact else 4)
-        self.setMinimumSize(240 if self.is_cinema() else (260 if compact else 360),
-                            80 if self.is_cinema() else (92 if compact else 150))
+        if compact or self.is_cinema():
+            # Avoid a frame of overlapping controls before LiveCheck's next poll.
+            invitation = self.findChild(QWidget, "communityInvitation")
+            if invitation:
+                invitation.hide()
+        switching = self._compact_active != compact
+        self._compact_active = compact
+        was_initializing = self._initializing_geometry
+        self._initializing_geometry = True
+        if self.is_cinema():
+            self._layout.setContentsMargins(10, 8, 10, 10)
+            self.setMinimumSize(240, 80)
+            self.setMaximumSize(2400, 2160)
+        else:
+            self._layout.setContentsMargins(9 if compact else 14, 6 if compact else 9, 10 if compact else 14, 10)
+            self.setMinimumSize(300 if compact else 420, 108 if compact else 160)
+            self.setMaximumSize(720 if compact else 980, 320 if compact else 520)
+            if switching:
+                self.resize(*self._preferred_overlay_size())
+        self._initializing_geometry = was_initializing
+        self._layout.setSpacing(4 if compact else 6)
+        self._content_layout.setSpacing(4 if compact else 7)
         self._remember_window_geometry()
         self._refresh_control_state()
         self._refresh_labels()
@@ -1152,8 +1211,10 @@ class GameOverlay(OverlayPresentation, QWidget):
             widget.setEnabled(not locked)
         self._refresh_language_notice()
 
+        if locked:
+            self._cinema_handle.drag_offset = None
         self._lock_button.setChecked(locked)
-        self._lock_button.setIcon(_make_icon("unlock" if locked else "lock", self.config.text_color))
+        self._lock_button.setIcon(_make_icon("unlock" if locked else "lock", MINT if locked else MUTED))
         self._lock_button.setToolTip(_tr(
             self._ui_language(),
             "解锁浮窗" if locked else "锁定浮窗",
@@ -1167,17 +1228,11 @@ class GameOverlay(OverlayPresentation, QWidget):
         self.update()
 
     def _style_lock_button(self):
-        border_color = self.config.text_color
-        bg = "rgba(35, 58, 42, 230)" if self._is_locked() else "rgba(18, 24, 33, 150)"
-        self._lock_button.setStyleSheet(f"""
-            QToolButton#floatingLockButton {{
-                background: {bg};
-                border: 1px solid {border_color};
-                border-radius: 4px;
-            }}
-            QToolButton#floatingLockButton:hover {{
-                background: rgba(40, 60, 48, 230);
-            }}
+        self._lock_button.setAttribute(Qt.WA_TranslucentBackground)
+        self._lock_button.setStyleSheet("""
+            QToolButton {background:transparent; border:0; border-radius:6px;}
+            QToolButton:hover {background:#293a4b;}
+            QToolButton:checked {background:#21433e;}
         """)
 
     def _set_overlay_mouse_passthrough(self, enabled: bool):
@@ -1341,6 +1396,8 @@ class GameOverlay(OverlayPresentation, QWidget):
         overlay_config.window_y = self.config.window_y
         overlay_config.window_width = self.config.window_width
         overlay_config.window_height = self.config.window_height
+        overlay_config.compact_width = self.config.compact_width
+        overlay_config.compact_height = self.config.compact_height
         overlay_config.cinema_x = self.config.cinema_x
         overlay_config.cinema_bottom = self.config.cinema_bottom
         overlay_config.cinema_width = self.config.cinema_width
@@ -1379,12 +1436,12 @@ class GameOverlay(OverlayPresentation, QWidget):
             )
 
     def _refresh_appearance_icons(self):
-        self._qr_button.setIcon(_make_icon('qr', self.config.text_color))
-        self._swap_lang_button.setIcon(_make_icon('swap', self.config.original_text_color))
-        self._settings_button.setIcon(_make_icon('settings', self.config.text_color))
-        self._quit_button.setIcon(_make_icon('close', self.config.text_color))
+        self._qr_button.setIcon(_make_icon('qr', MUTED))
+        self._swap_lang_button.setIcon(_make_icon('swap', MUTED))
+        self._settings_button.setIcon(_make_icon('settings', MUTED))
+        self._quit_button.setIcon(_make_icon('close', MUTED))
         for button in self._copy_buttons:
-            button.setIcon(_make_icon('copy', self.config.text_color))
+            button.setIcon(_make_icon('copy', MUTED))
 
     def request_audio_device_refresh(self):
         if self._on_audio_devices_refresh:
@@ -1596,8 +1653,9 @@ class GameOverlay(OverlayPresentation, QWidget):
         text_width = self._label_text_width()
         visible_items = []
 
+        latest = next((item for item in reversed(items) if item.copyable), None)
         for item in items[-self.config.max_lines:]:
-            html = self._format_item(item, item.opacity, text_width)
+            html = self._format_item(item, item.opacity, text_width, latest=item is latest)
             height = self._measure_html_height(html, text_width)
             visible_items.append((item, html, height))
 
@@ -1609,6 +1667,10 @@ class GameOverlay(OverlayPresentation, QWidget):
             if i < len(visible_items):
                 item, html, height = visible_items[i]
                 label.item = item
+                label.accent = self.config.text_color if item is latest else ''
+                label.setToolTip(self._escape(item.original) if self._compact_active and self.config.show_original
+                                 and self.height() < 184 else '')
+                label.setContentsMargins(10, 0, 0, 0)
                 label.setText(html)
                 label.setFixedHeight(max(1, height))
                 row.show()
@@ -1633,7 +1695,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         if width <= 0:
             margins = self._layout.contentsMargins()
             width = self.width() - margins.left() - margins.right()
-        return max(40, int(width) - 2)
+        return max(40, int(width) - 12)
 
     def _measure_html_height(self, html: str, width: int) -> int:
         doc = QTextDocument()
@@ -1641,33 +1703,36 @@ class GameOverlay(OverlayPresentation, QWidget):
         doc.setDefaultFont(self.font())
         doc.setHtml(html)
         doc.setTextWidth(max(80, width))
-        return max(1, int(doc.size().height()) + 3)
+        return max(1, int(doc.size().height()) + 1)
 
-    def _format_item(self, item: TranslationItem, opacity: float, width: int = None) -> str:
+    def _format_item(self, item: TranslationItem, opacity: float, width: int = None, latest=True) -> str:
         # Only app notices/placeholders are localized; real subtitles and copied
         # text stay exactly as returned by the translation provider.
         displayed = item.translated if item.copyable else localize_text(self._ui_language(), item.translated)
         translated = self._escape(self._normalize_display_text(displayed))
         original = self._escape(self._normalize_display_text(item.original))
-        main_color = self._rgba_css(self.config.text_color, opacity)
+        color = self.config.text_color
+        if item.copyable and not latest and color.upper() == MINT.upper():
+            color = "#d6e1ed"
+        main_color = self._rgba_css(color, opacity)
         original_color = self._rgba_css(self.config.original_text_color, opacity * 0.92)
         family = self._escape(self.config.font_family).replace('"', "&quot;")
         if getattr(item, 'failed', False):
             return (f'<div style="font-size:{max(11, self.config.font_size - 2)}px; '
                     f'color:{original_color};">{original}</div>')
-        if self.config.show_original:
+        if self.config.show_original and not (self._compact_active and self.height() < 184):
             return (
                 f'<div style="font-family:&quot;{family}&quot;; font-size:{self.config.font_size}px; '
-                f'line-height:1.25; margin:0; color:{main_color}; white-space:normal; '
+                f'line-height:1.15; margin:0; color:{main_color}; white-space:normal; '
                 f'word-wrap:break-word;">'
                 f'{translated}</div>'
                 f'<div style="font-family:&quot;{family}&quot;; font-size:{max(10, self.config.font_size - 4)}px; '
-                f'line-height:1.2; margin:2px 0 0 0; color:{original_color}; '
+                f'line-height:1.1; margin:1px 0 0 0; color:{original_color}; '
                 f'white-space:normal; word-wrap:break-word;">{original}</div>'
             )
         return (
             f'<div style="font-family:&quot;{family}&quot;; font-size:{self.config.font_size}px; '
-            f'line-height:1.25; margin:0; color:{main_color}; white-space:normal; '
+            f'line-height:1.15; margin:0; color:{main_color}; white-space:normal; '
             f'word-wrap:break-word;">{translated}</div>'
         )
 
@@ -1735,7 +1800,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         painter.drawRoundedRect(self.rect(), 10, 10)
 
         # 边框
-        border_color = QColor("#FFB547" if self._paused else self.config.text_color)
+        border_color = QColor("#e7b86f" if self._paused else "#405364")
         pen = QPen(border_color)
         pen.setWidth(2 if self._paused else 1)
         painter.setPen(pen)
@@ -1747,7 +1812,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         # 右下角尺寸拖拽手柄
         if not self._can_interact():
             return
-        handle_color = QColor(self.config.text_color)
+        handle_color = QColor(MUTED)
         handle_color.setAlpha(150)
         painter.setPen(QPen(handle_color, 1))
         for offset in (7, 12, 17):
@@ -1758,8 +1823,28 @@ class GameOverlay(OverlayPresentation, QWidget):
                 self.height() - offset,
             )
 
+    def _preferred_overlay_size(self):
+        if self._compact_active:
+            return self.config.compact_width, self.config.compact_height
+        return self.config.window_width, self.config.window_height
+
+    def _position_handles(self):
+        if not hasattr(self, '_resize_corner'):
+            return
+        self._cinema_handle.sync()
+        self._resize_corner.move(self.width() - 20, self.height() - 20)
+        self._resize_corner.setVisible(not self.is_cinema() and self._can_interact())
+        self._resize_corner.raise_()
+
+    def begin_resize(self, pos):
+        if not self._can_interact() or self.is_cinema():
+            return
+        self._resizing = True
+        self._resize_start_pos = pos
+        self._resize_start_size = self.size()
+
     def _resize_hit_test(self, pos) -> bool:
-        return self._can_interact() and pos.x() >= self.width() - 24 and pos.y() >= self.height() - 24
+        return not self.is_cinema() and self._can_interact() and pos.x() >= self.width() - 24 and pos.y() >= self.height() - 24
 
     def mousePressEvent(self, event):
         """鼠标按下 - 开始拖拽"""
@@ -1767,9 +1852,7 @@ class GameOverlay(OverlayPresentation, QWidget):
             event.ignore()
             return
         if event.button() == Qt.LeftButton and self._resize_hit_test(event.pos()):
-            self._resizing = True
-            self._resize_start_pos = event.globalPos()
-            self._resize_start_size = self.size()
+            self.begin_resize(event.globalPos())
             event.accept()
         elif event.button() == Qt.LeftButton:
             self._dragging = True
@@ -1823,13 +1906,16 @@ class GameOverlay(OverlayPresentation, QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._position_handles()
         self._remember_window_geometry()
         self._refresh_control_state()
+        self._refresh_source_visibility()
         self._refresh_labels()
         self._position_lock_button()
 
     def moveEvent(self, event):
         super().moveEvent(event)
+        self._position_handles()
         self._remember_window_geometry()
         self._position_lock_button()
         if hasattr(self, "_qr_popup") and self._qr_popup.isVisible():

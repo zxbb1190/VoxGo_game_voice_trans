@@ -54,6 +54,8 @@ class CommunityInvitation(QWidget):
 class LiveCheckDialog(QDialog):
     def __init__(self, controller):
         super().__init__(controller.app._overlay)
+        from voxgo.ui.theme import style_dialog
+        style_dialog(self)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.controller = controller
         self.help_dialog = None

@@ -3,6 +3,7 @@ from PyQt5.QtCore import pyqtSignal
 from PyQt5.QtWidgets import QComboBox, QFormLayout, QGroupBox, QLineEdit, QSpinBox
 
 from voxgo.i18n import localize_text
+from voxgo.ui.theme import Segments
 
 
 class ProxyPanel(QGroupBox):
@@ -12,6 +13,11 @@ class ProxyPanel(QGroupBox):
         super().__init__()
         form = QFormLayout(self)
         self.mode = QComboBox()
+        Segments(self.mode)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        form.setHorizontalSpacing(22)
+        form.setVerticalSpacing(9)
         for code in ('system', 'manual', 'direct'):
             self.mode.addItem('', code)
         self.mode.setCurrentIndex(max(0, self.mode.findData(getattr(config, 'proxy_mode', 'system'))))

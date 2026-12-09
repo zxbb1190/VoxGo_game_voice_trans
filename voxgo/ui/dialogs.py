@@ -4,6 +4,8 @@ import webbrowser
 from typing import Callable, List, Optional
 
 from PyQt5.QtCore import Qt, pyqtSignal
+from voxgo.ui.theme import style_dialog, scroll_page, divider, Segments
+from voxgo.ui.settings_shell import brand_row
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -50,6 +52,7 @@ from voxgo.languages import LOCAL_DIRECTIONS, normalize_language_flow
 class FeedbackDialog(QDialog):
     def __init__(self, report_text: str, ui_language: str = UI_LANGUAGE_ZH, parent=None):
         super().__init__(parent)
+        style_dialog(self)
         self._ui_language = normalize_ui_language(ui_language)
         self.setWindowTitle(_tr(self._ui_language, "提交反馈", "Submit Feedback"))
         self.setWindowFlags(self.windowFlags() | Qt.Tool)
@@ -96,6 +99,7 @@ class UpdatePromptDialog(QDialog):
         parent=None,
     ):
         super().__init__(parent)
+        style_dialog(self)
         self._ui_language = normalize_ui_language(ui_language)
         self.setWindowTitle(_tr(self._ui_language, "发现新版本", "Update Available"))
         self.setWindowFlags(self.windowFlags() | Qt.Tool)
@@ -196,6 +200,7 @@ class UpdatePromptDialog(QDialog):
 class FullscreenHelpDialog(QDialog):
     def __init__(self, hotkeys: HotkeyConfig, ui_language: str = UI_LANGUAGE_ZH, parent=None):
         super().__init__(parent)
+        style_dialog(self)
         self._ui_language = normalize_ui_language(ui_language)
         self.setWindowTitle(_tr(self._ui_language, "全屏兼容说明", "Fullscreen Compatibility"))
         self.setWindowFlags(self.windowFlags() | Qt.Tool)
@@ -297,6 +302,7 @@ class FirstRunWizard(QDialog):
         parent=None,
     ):
         super().__init__(parent)
+        style_dialog(self)
         self.setWindowFlags(self.windowFlags() | Qt.Tool)
         self.audio_config = audio_config or AudioDeviceConfig()
         self.translation_config = translation_config or TranslationConfig()
@@ -317,12 +323,24 @@ class FirstRunWizard(QDialog):
 
     def _init_ui(self):
         root = QVBoxLayout()
+        root.setContentsMargins(24, 18, 24, 18)
+        root.setSpacing(13)
+        header = QHBoxLayout()
+        header.addWidget(brand_row(), 1)
+        self._step_number = QLabel()
+        self._step_number.setStyleSheet("color:#73e3be; font-size:15px; font-weight:600;")
+        header.addWidget(self._step_number)
+        root.addLayout(header)
+        root.addWidget(divider())
         self.stack = QStackedWidget()
-        self.stack.addWidget(self._build_language_page())
-        self.stack.addWidget(self._build_translation_page())
-        self.stack.addWidget(self._build_audio_page())
-        self.stack.addWidget(self._build_finish_page())
+        self.stack.addWidget(scroll_page(self._build_language_page()))
+        self.stack.addWidget(scroll_page(self._build_translation_page()))
+        self.stack.addWidget(scroll_page(self._build_audio_page()))
+        self.stack.addWidget(scroll_page(self._build_finish_page()))
         self.stack.currentChanged.connect(self._refresh_buttons)
+        self.stack.currentChanged.connect(self._show_step)
+        self._show_step(0)
+        Segments(self.audio_source_selector.mode)
 
         nav_row = QHBoxLayout()
         self.skip_button = QPushButton()
@@ -339,13 +357,19 @@ class FirstRunWizard(QDialog):
         nav_row.addWidget(self.next_button)
         nav_row.addWidget(self.finish_button)
 
-        root.addWidget(self.stack)
+        self.next_button.setObjectName("primary")
+        self.finish_button.setObjectName("primary")
+        root.addWidget(self.stack, 1)
+        root.addWidget(divider())
         root.addLayout(nav_row)
         self.setLayout(root)
-        self.resize(760, 560)
+        self.resize(800, 610)
         self._refresh_ui_language()
         self._refresh_buttons()
         self._wizard_source_changed()
+
+    def _show_step(self, index):
+        self._step_number.setText(f"{index + 1}  /  {self.stack.count()}")
 
     def _build_language_page(self) -> QWidget:
         page = QWidget()
@@ -440,6 +464,7 @@ class FirstRunWizard(QDialog):
             self.wizard_model_input.textChanged, self.wizard_endpoint_input.textChanged,
             self.proxy_panel.mode.currentIndexChanged, self.proxy_panel.host.textChanged,
             self.proxy_panel.port.valueChanged))
+        self.wizard_translation_test_button.setObjectName("primary")
         self.wizard_translation_test_button.clicked.connect(self._test_translation)
         test_row.addWidget(self.wizard_translation_test_button)
         test_row.addWidget(self.wizard_translation_test_label, 1)
@@ -521,7 +546,7 @@ class FirstRunWizard(QDialog):
         self.wizard_telemetry_notice = QLabel('?')
         self.wizard_telemetry_notice.setFixedSize(16, 16)
         self.wizard_telemetry_notice.setAlignment(Qt.AlignCenter)
-        self.wizard_telemetry_notice.setStyleSheet('color: #666; border: 1px solid #999; border-radius: 8px;')
+        self.wizard_telemetry_notice.setStyleSheet('color: #aec4d7; border: 1px solid #788a9e; border-radius: 8px;')
         telemetry_row.addWidget(self.wizard_telemetry_notice)
         telemetry_row.addStretch()
         layout.addLayout(telemetry_row)

@@ -21,6 +21,9 @@ class OverlayPresentation:
 
     def _stop_cinema_hover(self):
         self._cinema_hover_timer.stop()
+        if hasattr(self, "_cinema_handle"):
+            self._cinema_handle.hide()
+            self._cinema_handle.drag_offset = None
         self._cinema_hovered = False
         self._cinema_hover_left_at = None
         self._cinema_hover_origin = QRect()
@@ -74,7 +77,8 @@ class OverlayPresentation:
     def _apply_presentation_settings(self, config):
         self._remember_window_geometry()
         for name in ('window_x', 'window_y', 'window_width', 'window_height',
-                     'cinema_x', 'cinema_bottom', 'cinema_width', 'locked', 'draggable'):
+                     'cinema_x', 'cinema_bottom', 'cinema_width', 'compact_width', 'compact_height',
+                     'locked', 'draggable'):
             setattr(config, name, getattr(self.config, name))
         normalize_overlay_display(config)
         changed_mode = config.display_mode != self._active_display_mode
@@ -143,7 +147,9 @@ class OverlayPresentation:
         cinema = self.is_cinema()
         controls = self.cinema_controls_visible()
         self._toolbar.setVisible(not cinema or controls)
-        self._source_status.setVisible(not cinema)
+        self._position_handles()
+        self._fit_toolbar()
+        self._refresh_source_visibility()
         self._compact_button.setVisible(not cinema)
         if cinema:
             self._language_notice.hide()
@@ -162,9 +168,17 @@ class OverlayPresentation:
         self._refresh_display_mode_button()
         self.update()
 
+    def _refresh_source_visibility(self):
+        text = self._source_status.text()
+        compact = self._compact_active and self.height() < 184
+        self._source_status.setVisible(bool(text) and not self.is_cinema() and
+                                       (not compact or self._source_attention))
+        self._toolbar.setToolTip(text if compact and not self.is_cinema() else '')
+
     def set_source_status(self, text, attention=False):
         changed = self._source_status.text() != text
         self._source_status.setText(text)
+        self._refresh_source_visibility()
         if self._source_attention != bool(attention) or (changed and attention):
             self._source_attention = bool(attention)
             self._refresh_display_controls()
@@ -178,6 +192,8 @@ class OverlayPresentation:
         super().leaveEvent(event)
 
     def _cinema_pointer_inside(self, point):
+        if self._cinema_handle.isVisible() and self._cinema_handle.frameGeometry().contains(point):
+            return True
         if not self._cinema_hovered:
             local_point = self._cinema_view.mapFromGlobal(point)
             return any(rect.contains(local_point) for rect in self._cinema_view.visible_text_rects())
@@ -196,16 +212,21 @@ class OverlayPresentation:
             popup = popup.parentWidget()
         return any(not rect.isEmpty() and rect.adjusted(-8, -8, 8, 8).contains(point) for rect in regions)
 
+    def _reveal_cinema_controls(self):
+        if not self.is_cinema() or not self.isVisible():
+            return
+        self._cinema_hover_left_at = None
+        if not self._cinema_hovered:
+            self._cinema_hover_origin = self.frameGeometry()
+            self._cinema_hovered = True
+            self._refresh_display_controls()
+
     def _poll_cinema_hover(self):
         if not self.is_cinema() or not self.isVisible() or not hasattr(self, '_lock_button'):
             return
         inside = self._cinema_pointer_inside(QCursor.pos()) or self._dragging or self._resizing or self._lock_button.isDown()
-        if inside:
-            self._cinema_hover_left_at = None
-            if not self._cinema_hovered:
-                self._cinema_hover_origin = self.frameGeometry()
-                self._cinema_hovered = True
-                self._refresh_display_controls()
+        if inside or self._cinema_handle.drag_offset is not None:
+            self._reveal_cinema_controls()
         elif self._cinema_hovered:
             now = time.monotonic()
             if self._cinema_hover_left_at is None:
