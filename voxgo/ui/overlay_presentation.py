@@ -53,7 +53,7 @@ class OverlayPresentation:
         self._cinema_view.config = self.config
         if not hasattr(self, '_classic_status_styles'):
             self._classic_status_styles = {widget: widget.styleSheet() for widget in
-                                          (self._source_status, self._model_preparation_status)}
+                                          (self._model_preparation_status,)}
         for widget, style in self._classic_status_styles.items():
             widget.setStyleSheet(style + ('background: rgba(16, 22, 18, 210); padding: 3px;' if self.is_cinema() else ''))
         self._scroll_area.setVisible(not self.is_cinema())
@@ -149,7 +149,6 @@ class OverlayPresentation:
         self._toolbar.setVisible(not cinema or controls)
         self._position_handles()
         self._fit_toolbar()
-        self._refresh_source_visibility()
         self._compact_button.setVisible(not cinema)
         if cinema:
             self._language_notice.hide()
@@ -157,8 +156,6 @@ class OverlayPresentation:
         else:
             self._refresh_language_notice()
         notice = _tr(self._ui_language(), '翻译已暂停', 'Translation paused') if self._paused else self._cinema_problem
-        if self._source_attention and not notice:
-            notice = self._source_status.text()
         self._cinema_notice.setText(notice)
         self._cinema_notice.setVisible(cinema and bool(self._cinema_notice.text()))
         if cinema:
@@ -168,20 +165,13 @@ class OverlayPresentation:
         self._refresh_display_mode_button()
         self.update()
 
-    def _refresh_source_visibility(self):
-        text = self._source_status.text()
-        compact = self._compact_active and self.height() < 184
-        self._source_status.setVisible(bool(text) and not self.is_cinema() and
-                                       (not compact or self._source_attention))
-        self._toolbar.setToolTip(text if compact and not self.is_cinema() else '')
+    def _refresh_source_button(self):
+        self._source_button.sync(self.audio_config, self._ui_language(), self._source_detail, self._source_attention)
 
     def set_source_status(self, text, attention=False):
-        changed = self._source_status.text() != text
-        self._source_status.setText(text)
-        self._refresh_source_visibility()
-        if self._source_attention != bool(attention) or (changed and attention):
-            self._source_attention = bool(attention)
-            self._refresh_display_controls()
+        self._source_detail = text
+        self._source_attention = bool(attention)
+        self._refresh_source_button()
 
     def enterEvent(self, event):
         self._poll_cinema_hover()

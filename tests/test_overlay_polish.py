@@ -185,6 +185,72 @@ class OverlayPolishTests(unittest.TestCase):
         self.assertTrue(w._cinema_handle.isVisible())
         self.assertFalse(w._toolbar.isVisible())
 
+    def test_live_source_menu_switches_and_syncs_an_open_settings_page(self):
+        from PyQt5.QtWidgets import QLabel
+        apps = [{"title": "Game " + str(pid), "path": r"C:\Games\Arena.exe", "pid": pid, "started": 200 + pid}
+                for pid in (21, 25)]
+        w = self.w
+        changes = []
+        w._on_settings_changed = lambda *args: changes.append((args[2].source_mode, args[2].process_id))
+        w.set_source_status("音源：桌面扬声器")
+        with patch('voxgo.ui.audio_source.list_applications', return_value=apps), patch('voxgo.ui.audio_source.support_error', return_value=''):
+            w.show_settings()
+            d = w._settings_dialog
+            button = w._source_button
+            w.set_compact_mode(True)
+            w.resize(300, 108)
+            self.pump()
+            self.assertTrue(button.isVisible())
+            self.assertFalse(any(label.isVisible() and "桌面扬声器" in label.text() for label in w.findChildren(QLabel)))
+            button.click()
+            self.pump()
+            self.assertTrue(button.popup.isVisible())
+            self.assertIn("桌面扬声器", button.detail_label.text())
+            action = next(a for a in button.popup.actions() if a.data() == apps[1])
+            QTest.mouseClick(button.popup, Qt.LeftButton, pos=button.popup.actionGeometry(action).center())
+            self.pump()
+            self.assertEqual(changes[-1], ("process", 25))
+            self.assertEqual(w.audio_config.process_started, 225)
+            self.assertEqual(d.audio_source_selector.apps.currentData()["pid"], 25)
+            d.font_slider.setValue(20)
+            self.assertEqual(changes[-1], ("process", 25))
+            button.click()
+            self.pump()
+            action = next(a for a in button.popup.actions() if a.data() == "system")
+            QTest.mouseClick(button.popup, Qt.LeftButton, pos=button.popup.actionGeometry(action).center())
+            self.pump()
+            self.assertEqual(changes[-1], ("system", 25))
+            self.assertTrue(d.audio_device_combo.isEnabled())
+            w._toggle_lock()
+            self.assertFalse(button.isEnabled())
+
+    def test_long_device_names_fit_default_and_minimum_windows(self):
+        from voxgo.ui.dialogs import FirstRunWizard
+        from voxgo.translation import TranslationConfig
+        devices = [dict(index=42, name="USB surround audio device " * 20, device_id="test", channels=8,
+                        sample_rate=48000, is_loopback=True)]
+        self.w.audio_devices = devices
+        self.w.show_settings()
+        settings = self.w._settings_dialog
+        wizard = FirstRunWizard(None, TranslationConfig(), audio_devices=devices)
+        self.addCleanup(wizard.close)
+        wizard.show()
+        settings.navigation.button(2).click()
+        wizard.stack.setCurrentIndex(2)
+        for window, page, combo, refresh in (
+                (settings, settings.findChild(QTabWidget).widget(2), settings.audio_device_combo, settings.refresh_audio_button),
+                (wizard, wizard.stack.widget(2), wizard.wizard_audio_device_combo, wizard.wizard_refresh_audio_button)):
+            combo.setCurrentIndex(1)
+            for size in (window.size(), window.minimumSize()):
+                window.resize(size)
+                self.pump()
+                self.assertEqual(page.widget().width(), page.viewport().width())
+                self.assertEqual(page.horizontalScrollBar().maximum(), 0)
+                self.assertTrue(page.viewport().rect().contains(refresh.mapTo(page.viewport(), refresh.rect().center())))
+                self.assertGreaterEqual(combo.width(), 90)
+            self.assertIn(devices[0]["name"], combo.itemData(1, Qt.ToolTipRole))
+            self.assertGreater(window.minimumWidth(), 600)
+
     def test_sidebar_keeps_all_pages_and_proxy_selection(self):
         self.w.show_settings()
         d = self.w._settings_dialog

@@ -7,7 +7,7 @@ from PyQt5.QtWidgets import (
 )
 from voxgo.app_info import APP_VERSION
 from voxgo.ui.line_icons import line_icon
-from voxgo.ui.theme import MINT, divider, scroll_page, style_dialog
+from voxgo.ui.theme import MINT, divider, scroll_page, size_dialog, style_dialog
 
 
 class TitleBar(QFrame):
@@ -143,9 +143,7 @@ def assemble(dialog, tabs, feedback, close):
     group.buttonClicked[int].connect(tabs.setCurrentIndex)
     tabs.currentChanged.connect(select)
     select(tabs.currentIndex())
-    area = (dialog.screen() or QApplication.primaryScreen()).availableGeometry()
-    dialog.resize(min(area.width() - 20, 878), min(area.height() - 20, 648))
-    dialog.setMinimumSize(min(740, area.width() - 20), min(530, area.height() - 20))
+    size_dialog(dialog, 920, 656, 840, 540)
     QTimer.singleShot(0, dialog.update)
 
 

@@ -20,6 +20,7 @@ _PATHS = {
  'copy':'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/>',
  'look':'<rect x="2" y="3.4" width="20" height="14.5" rx="2.8"/><path d="M8 21h8m-4-3v3M5.5 14h5"/>',
  'tr':'<path d="M2 6h12M8 3v3m3 0q-1 7-8 11m2-8q2 4 6 6m1 6 5-13 5 13m-8-4h6"/>',
+ 'app_audio':'<rect x="2.5" y="3.5" width="19" height="16" rx="2.6"/><path d="M3 8h18M7 13v2m3-4v6m3-5v4m3-3v2"/>',
  'voice':'<path d="M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-9v4"/>',
  'advanced':'<path d="M3 6h3m4 0h11M3 12h11m4 0h3M3 18h3m4 0h11"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>',
  'keys':'<rect x="1.7" y="5" width="20.6" height="14" rx="2.2"/><path d="M5 9h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2M5 12h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2M8.5 15.3h7"/>',

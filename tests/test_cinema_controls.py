@@ -116,7 +116,7 @@ class CinemaControlsTests(unittest.TestCase):
         self.overlay.set_source_status('Source: test device', attention=True)
         self.add_caption()
         self.hover_caption()
-        self.assertTrue(self.overlay._source_status.isHidden())
+        self.assertIn('test device', self.overlay._source_button.toolTip())
         self.assertEqual(self.overlay._lock_button.y(), self.overlay._settings_button.mapToGlobal(QPoint()).y())
         self.assertEqual(self.overlay._lock_button.x(), self.overlay._lock_slot.mapToGlobal(QPoint()).x())
         self.assertEqual(self.overlay._lock_button.size(), self.overlay._settings_button.size())
@@ -124,7 +124,7 @@ class CinemaControlsTests(unittest.TestCase):
         for y in range(12, frame.height() - 12):
             self.assertEqual(frame.pixelColor(1, y).alpha(), 0)
         self.overlay.set_display_mode('classic')
-        self.assertTrue(self.overlay._source_status.isVisible())
+        self.assertTrue(self.overlay._source_button.isVisible())
 
     def test_toolbar_button_switches_both_ways_without_touching_pipeline(self):
         self.add_caption()

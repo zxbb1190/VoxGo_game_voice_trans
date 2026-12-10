@@ -55,7 +55,8 @@ from voxgo.ui.dialogs import (
     UpdatePromptDialog,
 )
 from voxgo.ui.line_icons import line_icon as _make_icon
-from voxgo.ui.theme import MINT, MUTED, Wave, add_chevrons
+from voxgo.ui.theme import MINT, MUTED, add_chevrons
+from voxgo.ui.audio_source import AudioSourceButton
 from voxgo.ui.overlay_handles import CinemaHandle, ResizeCorner
 from voxgo.ui.model_preparation_status import ModelPreparationStatus
 from voxgo.ui.qr_widget import QrCodeWidget
@@ -193,6 +194,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._cinema_hovered = False
         self._cinema_fit_pending = False
         self._source_attention = False
+        self._source_detail = ""
         self._cinema_problem = ''
         self._tray_available = True
         self.hotkeys = hotkeys or HotkeyConfig()
@@ -278,8 +280,9 @@ class GameOverlay(OverlayPresentation, QWidget):
         toolbar_layout.setContentsMargins(2, 0, 2, 0)
         toolbar_layout.setSpacing(3)
         self._toolbar.setLayout(toolbar_layout)
-        self._wave = Wave()
-        toolbar_layout.addWidget(self._wave)
+        self._source_button = AudioSourceButton(self)
+        self._source_button.source_selected.connect(self._select_audio_source)
+        toolbar_layout.addWidget(self._source_button)
 
         ui_language = self._ui_language()
         self._source_lang_combo = self._create_language_combo(_tr(ui_language, "识别语言", "Recognition Language"))
@@ -394,12 +397,6 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._model_preparation_status = ModelPreparationStatus(
             lambda: SimpleNamespace(app=self.app_config, whisper=self.whisper_config), self)
         self._layout.addWidget(self._model_preparation_status)
-        self._source_status = QLabel()
-        self._source_status.setTextFormat(Qt.PlainText)
-        self._source_status.setWordWrap(True)
-        self._source_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._source_status.setStyleSheet("color: #B7C4D8; font-size: 11px;")
-        self._layout.addWidget(self._source_status)
 
         self._lock_button = OverlayLockButton(self)
         self._lock_button.setIconSize(QSize(18, 18))
@@ -816,12 +813,12 @@ class GameOverlay(OverlayPresentation, QWidget):
             toolbar.style().polish(toolbar)
             toolbar.update()
         compact = self._compact_active and not cinema
-        spacing = 2 if compact or self.width() < 490 else 4
+        spacing = 2 if compact else (1 if self.width() < 490 else 4)
         layout.setSpacing(spacing)
         layout.setContentsMargins(6 if cinema else 1, 5 if cinema else 0,
                                   6 if cinema else 1, 5 if cinema else 7)
         available = self.width() - (20 if compact or cinema else 30)
-        fixed = (6 if cinema else 7) * (28 + spacing) + (15 if cinema else 4)
+        fixed = (7 if cinema else 8) * (28 + spacing) + (15 if cinema else 4)
         if not compact:
             fixed += self._source_lang_combo.width() + self._target_lang_combo.width() + 28 + 3 * spacing
         room = available - fixed
@@ -832,11 +829,12 @@ class GameOverlay(OverlayPresentation, QWidget):
             room -= self._paused_status_label.sizeHint().width() + spacing
         show_provider = room >= self._provider_label.sizeHint().width() + spacing
         self._provider_label.setVisible(show_provider)
-        if show_provider:
-            room -= self._provider_label.sizeHint().width() + spacing
-        self._wave.setVisible(room >= 32)
         if not compact:
-            min_width = fixed + (20 if cinema else 30) + (pause_width if pause else 0)
+            # Base the minimum on the narrow layout even when dragging from a wide window.
+            button_gaps = (7 if cinema else 8) + 3
+            min_width = fixed - button_gaps * (spacing - 1) + (20 if cinema else 30)
+            if pause:
+                min_width += pause_width
             self.setMinimumWidth(max(320 if cinema else 420, min_width))
 
     def _refresh_control_state(self):
@@ -844,6 +842,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         if hasattr(self, "_cinema_handle"):
             self._cinema_handle.setAccessibleName(_tr(ui_language, "拖动圆点移动字幕，悬停展开工具栏。",
                                                      "Drag to move subtitles. Hover for controls."))
+        self._refresh_source_button()
         self._refresh_display_mode_button()
         self.refresh_translation_mode()
         if hasattr(self, "_pause_button"):
@@ -907,6 +906,21 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._refresh_control_state()
         self._refresh_display_controls()
         self.update()
+
+    def _select_audio_source(self, app):
+        if self._is_locked():
+            return
+        config = self.audio_config
+        config.source_mode = "process" if app else "system"
+        if app:
+            config.process_path = app["path"]
+            config.process_id = app["pid"]
+            config.process_started = app["started"]
+        for dialog in (self._settings_dialog, self._first_run_wizard):
+            if dialog and dialog.isVisible():
+                dialog.sync_audio_source(config)
+        self.set_source_status("", attention=False)
+        self._notify_settings_changed()
 
     def _request_pause_toggle(self):
         if self._on_pause_toggle_requested:
@@ -1194,6 +1208,8 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._resizing = False
         self.setCursor(Qt.ArrowCursor)
         self._qr_popup.hide()
+        if locked:
+            self._source_button.popup.close()
         if locked and self._settings_dialog and self._settings_dialog.isVisible():
             self._settings_dialog.close()
 
@@ -1201,6 +1217,7 @@ class GameOverlay(OverlayPresentation, QWidget):
             self._source_lang_combo,
             self._target_lang_combo,
             self._swap_lang_button,
+            self._source_button,
             self._pause_button,
             self._compact_button,
             self._display_mode_button,
@@ -1909,7 +1926,6 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._position_handles()
         self._remember_window_geometry()
         self._refresh_control_state()
-        self._refresh_source_visibility()
         self._refresh_labels()
         self._position_lock_button()
 

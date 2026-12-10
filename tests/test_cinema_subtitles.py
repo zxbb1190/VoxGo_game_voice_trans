@@ -306,7 +306,7 @@ class CinemaWidgetTests(unittest.TestCase):
         self.overlay.set_paused(True)
         self.overlay.set_source_status('Target exited', attention=True)
         self.assertFalse(self.overlay._cinema_notice.isHidden())
-        self.assertTrue(self.overlay._source_status.isHidden())
+        self.assertIn('Target exited', self.overlay._source_button.toolTip())
         self.assertEqual(self.overlay._cinema_view.timeline.cue.item_id, 'a')
         self.overlay.update_translation('a', '[Translation failed] offline', False)
         self.pump()

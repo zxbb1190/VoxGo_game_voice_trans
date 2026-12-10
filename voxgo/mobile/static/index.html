@@ -2,32 +2,37 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxGo Mobile</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#101720">
+    <title>VoxGo · 手机字幕</title>
+    <link rel="icon" href="/mobile/static/voxgo.ico">
     <link rel="stylesheet" href="/mobile/static/styles.css">
     <script src="/mobile/static/app.js" defer></script>
 </head>
 <body>
     <main class="container">
-        <header>
-            <h1>VoxGo</h1>
-            <p>实时接收游戏内语音翻译结果</p>
-            <div id="status" class="status disconnected">未连接</div>
+        <header class="topbar">
+            <h1><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>VoxGo</h1>
+            <span class="view-name">手机字幕</span>
+            <span id="status" class="status disconnected" role="status">连接中</span>
         </header>
 
-        <section class="translation-container" id="translationContainer">
-            <div class="empty-state" id="emptyState">等待翻译结果...</div>
+        <section class="panel" aria-labelledby="streamTitle">
+            <div class="section-heading">
+                <h2 id="streamTitle">实时字幕</h2>
+                <span class="updated">最后更新 <span id="lastUpdate">—</span></span>
+            </div>
+            <div class="translation-container" id="translationContainer" tabindex="0" aria-label="最近的翻译记录">
+                <p class="empty-state" id="emptyState">等待翻译结果…</p>
+            </div>
+            <footer>
+                <span id="connectionInfo">正在连接…</span>
+                <div class="controls">
+                    <button type="button" id="clearButton">清空记录</button>
+                    <button type="button" id="reconnectButton">重新连接</button>
+                </div>
+            </footer>
         </section>
-
-        <div class="controls">
-            <button type="button" id="clearButton">清空记录</button>
-            <button type="button" class="clear-btn" id="reconnectButton">重新连接</button>
-        </div>
-
-        <div class="connection-info">
-            <p>连接状态: <span id="connectionInfo">正在连接...</span></p>
-            <p>最后更新: <span id="lastUpdate">-</span></p>
-        </div>
     </main>
 </body>
 </html>

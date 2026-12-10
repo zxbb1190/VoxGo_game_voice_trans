@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import (
 
 from voxgo.ui.proxy_settings import ProxyPanel
 from voxgo.ui import settings_shell
-from voxgo.ui.theme import Segments
+from voxgo.ui.theme import AudioDeviceCombo, Segments
 from voxgo.ui.line_icons import line_icon
 from voxgo.ui.translation_status import ProbeStatus, PerformancePanel
 from voxgo.app_info import APP_NAME, APP_VERSION, APP_WEBSITE, GITHUB_URL
@@ -386,7 +386,7 @@ class SettingsDialog(QDialog):
         self.debug_enabled_check.stateChanged.connect(self._preview)
         advanced_form.addRow(_tr(self._ui_language, "调试模式", "Debug Mode"), self.debug_enabled_check)
 
-        self.audio_device_combo = QComboBox()
+        self.audio_device_combo = AudioDeviceCombo()
         self.audio_device_combo.setToolTip(_tr(self._ui_language, "优先选择 [系统声音] 或 Loopback；普通麦克风通常录不到游戏声音", "Choose System audio or Loopback; a regular microphone usually cannot capture game audio"))
         self.refresh_audio_button = QPushButton(_tr(self._ui_language, "刷新", "Refresh"))
         self._fill_audio_devices()
@@ -816,6 +816,7 @@ class SettingsDialog(QDialog):
             device_type = _tr(self._ui_language, "系统声音", "System audio") if device.get("is_loopback") else _tr(self._ui_language, "输入设备", "Input")
             label = f"[{device_type}] [{index}] {name} ({sample_rate}Hz/{channels}ch)"
             self.audio_device_combo.addItem(label, device)
+            self.audio_device_combo.setItemData(row, label, Qt.ToolTipRole)
             if selected_device_id and selected_device_id == device_id:
                 selected_row = row
             elif selected_row == 0 and selected_name and selected_name == name:
@@ -1228,6 +1229,13 @@ class SettingsDialog(QDialog):
     def _current_audio_config(self) -> AudioConfig:
         self._collect_values()
         return _copy_audio_config(self.audio_config)
+
+    def sync_audio_source(self, config):
+        self.audio_source_selector.sync_config(config)
+        self.audio_test_panel.stop_test()
+        system = config.source_mode == "system"
+        self.audio_device_combo.setEnabled(system)
+        self.refresh_audio_button.setEnabled(system)
 
     def _audio_source_changed(self):
         if hasattr(self, "audio_test_panel"):

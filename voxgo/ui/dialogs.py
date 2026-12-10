@@ -4,7 +4,7 @@ import webbrowser
 from typing import Callable, List, Optional
 
 from PyQt5.QtCore import Qt, pyqtSignal
-from voxgo.ui.theme import style_dialog, scroll_page, divider, Segments
+from voxgo.ui.theme import style_dialog, scroll_page, divider, Segments, AudioDeviceCombo, size_dialog
 from voxgo.ui.settings_shell import brand_row
 from PyQt5.QtWidgets import (
     QApplication,
@@ -363,7 +363,7 @@ class FirstRunWizard(QDialog):
         root.addWidget(divider())
         root.addLayout(nav_row)
         self.setLayout(root)
-        self.resize(800, 610)
+        size_dialog(self, 820, 620, 720, 490)
         self._refresh_ui_language()
         self._refresh_buttons()
         self._wizard_source_changed()
@@ -391,6 +391,8 @@ class FirstRunWizard(QDialog):
 
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignRight)
+        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         form.addRow(self.wizard_language_label, self.wizard_language_combo)
         layout.addWidget(self.wizard_language_title)
         layout.addWidget(self.wizard_language_note)
@@ -426,6 +428,8 @@ class FirstRunWizard(QDialog):
 
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignRight)
+        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self.wizard_provider_combo = QComboBox()
         self._fill_wizard_translation_providers()
         self.wizard_provider_combo.currentIndexChanged.connect(self._wizard_provider_changed)
@@ -491,12 +495,14 @@ class FirstRunWizard(QDialog):
 
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignRight)
+        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         audio_row = QHBoxLayout()
-        self.wizard_audio_device_combo = QComboBox()
+        self.wizard_audio_device_combo = AudioDeviceCombo()
         self.wizard_refresh_audio_button = QPushButton()
         self._fill_wizard_audio_devices()
         self.wizard_refresh_audio_button.clicked.connect(self._refresh_wizard_audio_devices)
-        audio_row.addWidget(self.wizard_audio_device_combo)
+        audio_row.addWidget(self.wizard_audio_device_combo, 1)
         audio_row.addWidget(self.wizard_refresh_audio_button)
         self.wizard_audio_device_label = QLabel()
         form.addRow(self.wizard_audio_device_label, audio_row)
@@ -705,7 +711,9 @@ class FirstRunWizard(QDialog):
         selected_name = (getattr(self.audio_config, "input_device_name", "") or "").strip()
         selected_device_id = (getattr(self.audio_config, "input_device_id", "") or "").strip()
         for row, device in enumerate(self.audio_devices, start=1):
-            self.wizard_audio_device_combo.addItem(self._wizard_device_label(device), device)
+            label = self._wizard_device_label(device)
+            self.wizard_audio_device_combo.addItem(label, device)
+            self.wizard_audio_device_combo.setItemData(row, label, Qt.ToolTipRole)
             index = device.get("index")
             name = device.get("name", "")
             device_id = (device.get("device_id") or "").strip()
@@ -759,6 +767,10 @@ class FirstRunWizard(QDialog):
         self._collect_translation_values()
         self._collect_audio_values()
         self.debug_config.enabled = self.wizard_debug_check.isChecked()
+
+    def sync_audio_source(self, config):
+        self.audio_source_selector.sync_config(config)
+        self._wizard_source_changed()
 
     def _wizard_source_changed(self):
         self.wizard_audio_test_panel.stop_test()

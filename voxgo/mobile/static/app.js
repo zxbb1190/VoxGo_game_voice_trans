@@ -1,14 +1,17 @@
 let ws = null;
 let reconnectAttempts = 0;
+let reconnectTimer = null;
 
 const maxReconnectAttempts = 10;
 const reconnectDelay = 3000;
 
 function connect() {
+    clearTimeout(reconnectTimer);
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const host = window.location.host;
     const wsUrl = `${protocol}//${host}/ws`;
 
+    updateStatus("disconnected", "连接中");
     ws = new WebSocket(wsUrl);
 
     ws.onopen = function () {
@@ -43,13 +46,15 @@ function connect() {
     ws.onclose = function () {
         console.log("WebSocket 连接关闭");
         updateStatus("disconnected", "连接断开");
-        updateConnectionInfo("连接断开，正在重连...");
 
         if (reconnectAttempts < maxReconnectAttempts) {
             reconnectAttempts += 1;
             const delay = reconnectDelay * Math.min(reconnectAttempts, 5);
             console.log(`将在 ${delay}ms 后重连... (尝试 ${reconnectAttempts}/${maxReconnectAttempts})`);
-            setTimeout(connect, delay);
+            updateConnectionInfo("连接断开，正在重连…");
+            reconnectTimer = setTimeout(connect, delay);
+        } else {
+            updateConnectionInfo("连接断开，可手动重新连接");
         }
     };
 }
@@ -65,8 +70,8 @@ function addTranslation(data) {
     const item = document.createElement("div");
     item.className = "translation-item";
     item.innerHTML = `
-        <div class="original">${escapeHtml(data.original || "")}</div>
         <div class="translated">${escapeHtml(data.translated || "")}</div>
+        <div class="original">${escapeHtml(data.original || "")}</div>
         <div class="timestamp">${formatTime(data.timestamp || Date.now() / 1000)}</div>
     `;
 
@@ -82,7 +87,7 @@ function addTranslation(data) {
 
 function clearTranslations() {
     const container = document.getElementById("translationContainer");
-    container.innerHTML = '<div class="empty-state" id="emptyState">等待翻译结果...</div>';
+    container.innerHTML = '<p class="empty-state" id="emptyState">等待翻译结果…</p>';
 }
 
 function reconnect() {
@@ -128,7 +133,9 @@ window.addEventListener("load", function () {
 });
 
 window.addEventListener("beforeunload", function () {
+    clearTimeout(reconnectTimer);
     if (ws) {
+        ws.onclose = null;
         ws.close();
     }
 });

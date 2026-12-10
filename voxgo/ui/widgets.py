@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
     QProgressBar,
+    QSizePolicy,
     QPushButton,
     QToolButton,
     QVBoxLayout,
@@ -153,6 +154,8 @@ class AudioTestPanel(QWidget):
         button_row.addStretch()
 
         self.device_label = QLabel(_tr(self._ui_language, "当前设备：未测试", "Current device: not tested"))
+        self.device_label.setWordWrap(True)
+        self.device_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.level_bar = QProgressBar()
         self.level_bar.setRange(0, 100)
         self.level_bar.setValue(0)

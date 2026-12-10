@@ -3,7 +3,7 @@ import sys
 
 from PyQt5.QtCore import QEvent, QObject, QRect, Qt
 from PyQt5.QtGui import QColor, QPainter, QPalette
-from PyQt5.QtWidgets import QComboBox, QFrame, QLabel, QScrollArea, QWidget
+from PyQt5.QtWidgets import QComboBox, QFrame, QLabel, QScrollArea, QSizePolicy
 
 MINT = '#73e3be'
 DARK = '#131c25'
@@ -111,9 +111,27 @@ class _DarkTitle(QObject):
         return False
 
 
+class AudioDeviceCombo(QComboBox):
+    """Size to the form while preserving complete device names in the list."""
+    def __init__(self):
+        super().__init__()
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(12)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+
+def size_dialog(dialog, default_width, default_height, min_width, min_height):
+    area = dialog.screen().availableGeometry()
+    width = area.width() - 20
+    height = area.height() - 55
+    dialog.setMinimumSize(min(min_width, width), min(min_height, height))
+    dialog.resize(min(default_width, width), min(default_height, height))
+
+
 def scroll_page(page):
     scroll = QScrollArea()
     scroll.setFrameShape(QFrame.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     scroll.setWidgetResizable(True)
     scroll.setWidget(page)
     scroll.setMinimumSize(0, 0)
@@ -203,18 +221,3 @@ class Segments(QObject):
             p.drawText(rect, Qt.AlignCenter, combo.itemText(i))
         p.end()
         return True
-
-
-class Wave(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(26, 24)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(MINT))
-        for i, height in enumerate((5, 12, 21, 10, 16, 6)):
-            p.drawRoundedRect(2 + i * 4, (24 - height) // 2, 2, height, 1, 1)
