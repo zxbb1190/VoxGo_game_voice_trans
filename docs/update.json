@@ -1,35 +1,47 @@
 {
-  "latest": "0.6.2",
+  "latest": "0.7.0",
   "channel": "stable",
-  "title": "VoxGo v0.6.2",
+  "title": "VoxGo v0.7.0",
   "notes": [
-    "Added automatic incremental updates. Future small updates download only the changed files.",
-    "Significantly improved speech recognition speed.",
-    "Fixed known issues."
+    "Refined the colors, layout and controls across the main window, settings and mobile subtitle page for a more consistent experience.",
+    "Switch audio sources from the top left of the overlay, or translate audio from a selected app only.",
+    "Scan the QR code to view live subtitles on your phone. Hold Ctrl+Alt+H to review recent subtitles, or change the shortcut in Settings.",
+    "Translation settings now let you use the system proxy, set an HTTP proxy manually or connect directly.",
+    "Improved output parameter compatibility with OpenAI-compatible services to reduce missing subtitles when responses reach the output limit.",
+    "Fixed an offline translation failure when the installation path contains Chinese characters.",
+    "Fixed more known issues."
   ],
-  "release_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/tag/v0.6.2",
-  "download_lite_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.2/VoxGo-v0.6.2-lite.zip",
-  "download_full_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.2/VoxGo-v0.6.2-full.zip",
-  "download_full_cuda_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.2/VoxGo-v0.6.2-full-cuda.zip",
-  "cuda_runtime_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.6.2/VoxGo-v0.6.2-cuda-runtime.zip",
-  "sha256_lite": "b2fb754ebaf0b2d04a2f78c4486381d74fda32e7be73f83dd4968bd6d58fdebf",
-  "sha256_full": "d81f73d0f47cac5f0e486641c6f9f8f8ba6bcc5f77e354fcf34b6c5f36a322cc",
-  "sha256_full_cuda": "b8c3f5b00bbef364ac9c6537251eb0763ddfdcf22fdf189cc47c4fa674e5fa3f",
-  "sha256_cuda_runtime": "7abb115009887645865293a78f2e07bf357b9de964cb0090a7ef727acc8b00fa",
+  "release_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/tag/v0.7.0",
+  "download_lite_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-lite.zip",
+  "download_full_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-full.zip",
+  "download_full_cuda_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-full-cuda.zip",
+  "cuda_runtime_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-cuda-runtime.zip",
+  "sha256_lite": "8ba538cb1ec2185e961bb251823788054ba85f1cc99999092fda5194fa952030",
+  "sha256_full": "542aa5dbfffa2c2e9781b5c054fe4ee6b432d61f7782d8b9cd1a2bb4141570d4",
+  "sha256_full_cuda": "10ea08daa365e18d7a7958a33ccbfe9c5eace1a01d56a3873bc4d04dfcd9521d",
+  "sha256_cuda_runtime": "cb82b51d772f09051346c6954f6820b2c28418098bc191f0a6cd502be077e051",
   "mandatory": false,
   "notes_en": [
-    "Added automatic incremental updates. Future small updates download only the changed files.",
-    "Significantly improved speech recognition speed.",
-    "Fixed known issues."
+    "Refined the colors, layout and controls across the main window, settings and mobile subtitle page for a more consistent experience.",
+    "Switch audio sources from the top left of the overlay, or translate audio from a selected app only.",
+    "Scan the QR code to view live subtitles on your phone. Hold Ctrl+Alt+H to review recent subtitles, or change the shortcut in Settings.",
+    "Translation settings now let you use the system proxy, set an HTTP proxy manually or connect directly.",
+    "Improved output parameter compatibility with OpenAI-compatible services to reduce missing subtitles when responses reach the output limit.",
+    "Fixed an offline translation failure when the installation path contains Chinese characters.",
+    "Fixed more known issues."
   ],
   "notes_zh": [
-    "支持自动增量更新，后续小更新无需重新下载完整包。",
-    "极大提升语音识别速度。",
-    "修复已知问题。"
+    "优化主界面、设置和手机字幕页的配色、布局与交互，让各个界面的操作体验更统一。",
+    "可从浮窗左上角快速切换音源，也可选择只翻译指定应用的声音。",
+    "扫码即可在手机上看实时字幕。按住 Ctrl+Alt+H 可回看最近的字幕，快捷键可在设置中修改。",
+    "翻译设置新增网络代理，可跟随系统、手动配置 HTTP 代理或直接连接。",
+    "改进 OpenAI 兼容接口的输出参数适配，减少因达到输出上限而缺失的字幕。",
+    "修复安装路径含中文时离线翻译失败的问题。",
+    "修复了更多已知问题。"
   ],
   "gitcode_lite": {
-    "version": "0.6.2",
-    "url": "https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.6.2/VoxGo-v0.6.2-lite.zip",
-    "sha256": "b2fb754ebaf0b2d04a2f78c4486381d74fda32e7be73f83dd4968bd6d58fdebf"
+    "version": "0.7.0",
+    "url": "https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.7.0/VoxGo-v0.7.0-lite.zip",
+    "sha256": "8ba538cb1ec2185e961bb251823788054ba85f1cc99999092fda5194fa952030"
   }
 }
