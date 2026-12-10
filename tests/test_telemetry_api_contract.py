@@ -137,6 +137,10 @@ const basicResponse = await worker.fetch(new Request('https://api.voxgo.cn/v1/te
 }),env);
 assert.equal(basicResponse.status,200);
 assert.equal((await basicResponse.json()).snapshot_id,basic.snapshot_id);
+assert.equal((await capability('?mobile_view=1')).mobile_view_schema, undefined);
+migrate('0015_mobile_view.sql');
+assert.equal((await capability('')).mobile_view_schema, undefined);
+assert.equal((await capability('?mobile_view=1')).mobile_view_schema, 1);
 const subtitleAck = await post(subtitles);
 assert.equal(subtitleAck.status, 200);
 assert.equal(subtitleAck.body.snapshot_id, subtitles.snapshot_id);
@@ -156,6 +160,10 @@ for (const [channel, payload] of [['basic', basic], ['sync', subtitles]]) {
   assert.equal((await response.json()).snapshot_id,payload.snapshot_id);
 }
 const dashboard = await getDashboardStats(db, 7, now + 86400000);
+const mobile = dashboard.breakdowns.mobile_view;
+assert.equal(mobile.reporting_installs, 1);
+assert.equal(mobile.used_installs, 1);
+assert.equal(mobile.usage_rate, 100);
 const modes = dashboard.breakdowns.subtitle_modes;
 assert.equal(dashboard.breakdowns.asr_devices.both_installs, 1);
 assert.equal(dashboard.breakdowns.asr_devices.gpu_rate, 100);
@@ -223,7 +231,9 @@ class TelemetryApiContractTests(unittest.TestCase):
             self.assertTrue(store.acknowledge(current))
             collector = LocalAnalytics(root, APP_VERSION, storage_root=Path(root) / 'shards',
                                        count_start=False, subtitle_modes=True, first_setup_day=str(day),
-                                       asr_devices=True, english_setting=lambda: False)
+                                       asr_devices=True, english_setting=lambda: False, mobile_view=True)
+            collector.record_mobile_view_connected()
+            collector.record_mobile_view_connected()
             collector.record_english_fast_path(True)
             collector.record_english_fast_path(True, True)
             collector.record_english_fast_path(False)
@@ -234,11 +244,15 @@ class TelemetryApiContractTests(unittest.TestCase):
             collector.stop()
             collector._thread.join(3)
             # The intervening old-format writer uses current.revision + 1.
-            self.assertTrue(store.acknowledge(store.snapshots()[0]))
+            coarse = store.snapshots()[0]
+            self.assertNotIn("mobile_view_used", coarse)
+            self.assertTrue(store.acknowledge(coarse))
             store.language_usage = True
             store.asr_devices = True
             store.english_fast_path = True
+            store.mobile_view = True
             subtitles = store.snapshots()[0]
+            self.assertIs(subtitles['mobile_view_used'], True)
             self.assertEqual(subtitles['asr_devices'], ['cpu', 'cuda'])
             self.assertEqual(subtitles['english_fast_path'], {'enabled': True, 'used': True})
             self.assertEqual(subtitles['metrics']['first_run_setup_saved'], 1)

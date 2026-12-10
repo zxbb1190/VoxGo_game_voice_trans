@@ -48,11 +48,12 @@ def valid_english_fast_path(value):
 class DailyMetrics:
     def __init__(self, store, app_version, package_type='unknown', environment=None,
                  language_usage_allowed=None, subtitle_modes=False, first_setup_day=None, asr_devices=False,
-                 english_setting=None):
+                 english_setting=None, mobile_view=False):
         self.store = store
         self.subtitle_modes = subtitle_modes
         self.asr_devices = asr_devices
         self.english_setting = english_setting
+        self.mobile_view = mobile_view
         self.first_setup_day = first_setup_day
         self.language_usage_allowed = language_usage_allowed
         self.app_version = app_version
@@ -89,6 +90,10 @@ class DailyMetrics:
                 snapshot['english_fast_path'] = english.copy()
             if day == self.store.today().isoformat():
                 self._mark_english(snapshot, self.english_setting(), False)
+        if self.mobile_view:
+            used = data.get('mobile_view_used') if valid else None
+            if type(used) is bool or day == self.store.today().isoformat():
+                snapshot['mobile_view_used'] = used is True
         if valid and 'language_usage' in data:
             try:
                 from .language_usage import validate_totals
@@ -155,6 +160,13 @@ class DailyMetrics:
             snapshot = self._event_snapshot(event_day)
             if snapshot is not None:
                 self._mark_english(snapshot, enabled, used)
+
+    def record_mobile_view_connected(self, event_day=None):
+        if self.mobile_view:
+            with self._lock:
+                snapshot = self._event_snapshot(event_day)
+                if snapshot is not None:
+                    snapshot['mobile_view_used'] = True
 
     def record_subtitle_presented(self, mode, presented_day=None):
         if not self.subtitle_modes or mode not in subtitle_usage.MODES:

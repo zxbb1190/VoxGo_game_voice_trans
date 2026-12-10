@@ -19,7 +19,8 @@ def local_config(port):
 class MobileRuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.notify, self.crash = Mock(), Mock()
-        self.runtime = MobileRuntime(self.notify, self.crash, lambda: False)
+        self.view_connected = Mock()
+        self.runtime = MobileRuntime(self.notify, self.crash, lambda: False, self.view_connected)
         self.addCleanup(self.runtime.stop)
 
     async def test_http_websocket_broadcast_reconnect_and_clean_stop(self):
@@ -38,6 +39,7 @@ class MobileRuntimeTests(unittest.IsolatedAsyncioTestCase):
             async with client.get(f'http://127.0.0.1:{port}/mobile/static/app.js') as response:
                 self.assertEqual(response.status, 200)
                 self.assertIn('translation', await response.text())
+            self.view_connected.assert_not_called()
             async with client.ws_connect(f'http://127.0.0.1:{port}/ws') as first:
                 self.assertEqual((await first.receive_json(timeout=2))['type'], 'connected')
                 await first.send_str('invalid json')
@@ -66,6 +68,7 @@ class MobileRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.runtime.server.is_running())
         self.assertTrue(self.runtime.stop())
         self.crash.assert_not_called()
+        self.assertEqual(self.view_connected.call_count, 3)
 
     async def test_occupied_port_is_not_mistaken_for_our_ready_server(self):
         with socket.socket() as occupied:

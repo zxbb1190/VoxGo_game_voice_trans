@@ -330,7 +330,7 @@ class CinemaWidgetTests(unittest.TestCase):
         self.overlay.set_display_mode('cinema')
         self.overlay._tray_available = False
         self.overlay._toggle_lock()
-        self.assertFalse(self.overlay._lock_button.isVisible())
+        self.assertTrue(self.overlay._lock_button.isVisible())
         self.overlay._signals.toggle_display_mode.emit()
         self.pump()
         self.assertFalse(self.overlay.is_cinema())

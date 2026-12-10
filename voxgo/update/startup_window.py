@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 
+from voxgo.ui.colors import BORDER, DARK, MINT, MUTED, TEXT, TINT, TRACK
 from voxgo.update.patches import load_json
 
 
@@ -157,8 +158,12 @@ class StartupWindow:
             body = font(("Microsoft YaHei UI", "Segoe UI", "Yu Gothic UI", "Malgun Gothic",
                          "Segoe UI")[self.language], 16, 400)
             gui.SetBkMode(dc, wc.TRANSPARENT)
-            rgb = win32api.RGB
-            green, background = rgb(0, 255, 0), rgb(32, 36, 42)
+
+            def colorref(hex_color):
+                return win32api.RGB(*bytes.fromhex(hex_color[1:]))
+
+            background, border, mint = map(colorref, (DARK, BORDER, MINT))
+            title, secondary, tint, track = map(colorref, (TEXT, MUTED, TINT, TRACK))
 
             def rounded(bounds, diameter, color):
                 l, t, r, b = bounds
@@ -179,34 +184,27 @@ class StartupWindow:
                 finally:
                     gui.SelectObject(dc, old)
 
-            # Keep the brand and border fixed. Only the lower two rows change.
-            rounded((0, 0, width, height), px(22), green)
-            rounded((1, 1, width - 1, height - 1), px(22) - 2, background)
-            clip = gui.CreateRoundRectRgn(px(24), px(18), px(64) + 1, px(58) + 1, px(20), px(20))
-            select_clip = ctypes.windll.gdi32.SelectClipRgn
-            select_clip.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
-            try:
-                select_clip(int(dc), int(clip))
-                gui.DrawIconEx(dc, px(24), px(18), icon, px(40), px(40), 0, 0, wc.DI_NORMAL)
-            finally:
-                select_clip(int(dc), None)
-                gui.DeleteObject(clip)
-            text("VoxGo", brand, rgb(244, 247, 251), (75, 16, 260, 58))
-            for i, h in enumerate((4, 9, 16, 8, 24, 14, 6, 18, 10, 5)):
-                x = px(351 + i * 6)
-                rounded((x, px(38 - h / 2), x + px(3), px(38 + h / 2)), px(3), green)
+            # The header stays fixed while the status and track repaint together.
+            rounded((0, 0, width, height), px(22), border)
+            edge = px(1)
+            rounded((edge, edge, width - edge, height - edge), px(22) - 2 * edge, background)
+            rounded(tuple(map(px, (24, 18, 64, 58))), px(16), tint)
+            for index, height_dip in enumerate((8, 16, 24, 14, 7)):
+                x = px(31 + index * 6)
+                rounded((x, px(38 - height_dip / 2), x + px(3), px(38 + height_dip / 2)), px(3), mint)
+            text("VoxGo", brand, title, (76, 16, 408, 58))
             brush = gui.CreateSolidBrush(background)
             resources.callback(gui.DeleteObject, brush)
 
             def draw(label, value, start, end):
                 gui.FillRect(dc, (px(16), px(64), px(416), px(130)), brush)
-                text(label, body, rgb(183, 196, 216), (24, 73, 340 if value else 408, 101))
+                text(label, body, secondary, (24, 73, 340 if value else 408, 101))
                 if value:
-                    text(value, number, green, (344, 73, 408, 101), wc.DT_RIGHT)
+                    text(value, number, mint, (344, 73, 408, 101), wc.DT_RIGHT)
                 l, r, t, b = px(24), px(408), px(113), px(120)
-                rounded((l, t, r, b), b - t, rgb(61, 70, 81))
+                rounded((l, t, r, b), b - t, track)
                 if end > start:
                     rounded((l + round((r - l) * start / 100), t,
-                             l + round((r - l) * end / 100), b), b - t, green)
+                             l + round((r - l) * end / 100), b), b - t, mint)
 
             self._animate(gui, window, draw)

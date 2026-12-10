@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-from PyQt5.QtWidgets import QApplication, QStyle
+from PyQt5.QtWidgets import QApplication, QLabel, QStyle
 from PyQt5.QtWidgets import QStyleOptionComboBox
 from voxgo.config.loader import default_app_config, load_config, save_user_settings
 from voxgo.i18n import UI_LANGUAGE_OPTIONS, language_label
@@ -15,7 +15,7 @@ from voxgo.languages import LOCAL_DIRECTIONS, ONLINE_DIRECTIONS, SPEECH_LANGUAGE
 from voxgo.translation import TranslationConfig
 from voxgo.ui.config_models import (
     AudioDeviceConfig, HotkeyConfig, OverlayConfig, RuntimeConfig,
-    _beta_language_notice, _speech_language_options,
+    _speech_language_options,
 )
 from voxgo.ui.dialogs import FirstRunWizard
 from voxgo.ui.overlay_window import GameOverlay
@@ -56,54 +56,53 @@ class BetaLanguagePresentationTests(unittest.TestCase):
                                 overlay._swap_language_flow()
                                 self.assertEqual((overlay.translation_config.source_lang, overlay.translation_config.target_lang), (target, source))
                                 overlay._swap_language_flow()
-                    overlay._apply_language_flow('en', 'zh')
-                    self.assertTrue(overlay._beta_notice.isHidden())
-                    self.assertEqual(overlay._beta_notice.text(), '')
                 finally:
                     overlay.close()
 
-    def test_notices_distinguish_source_target_both_and_neither(self):
-        for ui, _ in UI_LANGUAGE_OPTIONS:
-            notices = [_beta_language_notice(TranslationConfig(source_lang=s, target_lang=t), ui)
-                       for s, t in (('ja', 'en'), ('en', 'ko'), ('ru', 'ja'), ('en', 'zh'))]
-            self.assertEqual(notices[-1], '')
-            self.assertEqual(len(set(notices)), 4)
-            if ui in ('ja-JP', 'ko-KR', 'ru-RU'):
-                self.assertTrue(all('still being improved' not in n for n in notices))
+    def test_beta_routes_use_the_full_subtitle_area(self):
+        overlay = GameOverlay(translation_config=TranslationConfig(provider='google'))
+        try:
+            overlay.show()
+            for compact in (False, True):
+                overlay.set_compact_mode(compact)
+                overlay._apply_language_flow('en', 'zh')
+                self.qt.processEvents()
+                baseline = overlay._scroll_area.geometry()
+                for source, target in (('ja', 'zh'), ('en', 'ko'), ('ru', 'ja')):
+                    with self.subTest(compact=compact, source=source, target=target):
+                        overlay._apply_language_flow(source, target)
+                        self.qt.processEvents()
+                        area = overlay._scroll_area.geometry()
+                        self.assertEqual(area.top(), overlay._toolbar.geometry().bottom() + 1 + overlay.layout().spacing())
+                        self.assertEqual(area.height(), baseline.height())
+        finally:
+            overlay.close()
 
-    def test_beta_and_local_restriction_do_not_replace_each_other(self):
+    def test_unavailable_offline_direction_still_explains_the_required_action(self):
         overlay = GameOverlay(translation_config=TranslationConfig(provider='local', source_lang='ja', target_lang='zh'))
         try:
             self.assertIn('API Key', overlay._language_notice.text())
-            self.assertIn('Beta', overlay._beta_notice.text())
             overlay.translation_config.provider = 'google'
             overlay._refresh_language_notice()
             self.assertEqual(overlay._language_notice.text(), '')
-            self.assertIn('Beta', overlay._beta_notice.text())
             self.assertEqual(LOCAL_DIRECTIONS, {('en', 'zh'), ('zh', 'en')})
             self.assertEqual(len(ONLINE_DIRECTIONS), 20)
         finally:
             overlay.close()
 
-    def test_settings_wizard_and_overlay_use_same_notice_not_ui_language_beta(self):
+    def test_settings_and_wizard_have_no_standalone_beta_message(self):
         for ui, _ in UI_LANGUAGE_OPTIONS:
             config = TranslationConfig(source_lang='ja', target_lang='ru')
             runtime = RuntimeConfig(language=ui)
             settings = SettingsDialog(OverlayConfig(), HotkeyConfig(), translation_config=copy.deepcopy(config), app_config=runtime)
             wizard = FirstRunWizard(audio_config=AudioDeviceConfig(), translation_config=copy.deepcopy(config), app_config=copy.deepcopy(runtime))
             try:
-                expected = _beta_language_notice(config, ui)
-                self.assertEqual(settings.beta_language_hint.text(), expected)
-                self.assertEqual(wizard.wizard_beta_hint.text(), expected)
+                for window in (settings, wizard):
+                    self.assertFalse(any(label.text().startswith(('Beta:', 'Beta：'))
+                                         for label in window.findChildren(QLabel)))
                 # These selectors choose the interface, not a Beta speech language.
                 self.assertTrue(all('Beta' not in wizard.wizard_language_combo.itemText(i)
                                     for i in range(wizard.wizard_language_combo.count())))
-                settings.translation_config.source_lang, settings.translation_config.target_lang = 'en', 'zh'
-                settings._refresh_translation_provider_ui()
-                self.assertTrue(settings.beta_language_hint.isHidden())
-                wizard.translation_config.source_lang, wizard.translation_config.target_lang = 'en', 'zh'
-                wizard._refresh_wizard_translation_provider_ui()
-                self.assertTrue(wizard.wizard_beta_hint.isHidden())
             finally:
                 settings.close()
                 wizard.close()
@@ -118,7 +117,6 @@ class BetaLanguagePresentationTests(unittest.TestCase):
                     config.whisper.multilingual_asr_strategy = strategy
                     before = copy.deepcopy(config)
                     _speech_language_options(ui)
-                    _beta_language_notice(config.translation, ui)
                     self.assertEqual(config, before)
                     save_user_settings(config, runtime_dir=Path(tmp))
                     saved = json.loads((Path(tmp) / 'user_settings.json').read_text('utf-8'))

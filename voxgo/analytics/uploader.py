@@ -52,7 +52,7 @@ class HTTPTransport:
     def __call__(self, method, path, payload=None):
         endpoint, _, query = path.partition('?')
         flags = query.split('&') if query else []
-        supported = {'language_usage=1', 'subtitle_modes=1', 'first_run_funnel=1', 'asr_devices=1', 'english_fast_path=1'}
+        supported = {'language_usage=1', 'subtitle_modes=1', 'first_run_funnel=1', 'asr_devices=1', 'english_fast_path=1', 'mobile_view=1'}
         if not (endpoint == '/v1/config' and set(flags) <= supported and len(set(flags)) == len(flags)
                 or path in ('/v1/telemetry/sync', '/v1/telemetry/basic')):
             raise ValueError('invalid API path')
@@ -191,6 +191,8 @@ class RemoteUploader:
                         capabilities.append('asr_devices=1')
                     if any('english_fast_path' in entry for entry in state['days'].values()):
                         capabilities.append('english_fast_path=1')
+                    if any('mobile_view_used' in entry for entry in state['days'].values()):
+                        capabilities.append('mobile_view=1')
                     config_path = '/v1/config' + ('?' + '&'.join(capabilities) if capabilities else '')
                     self.debug.update(last_attempt=self.clock(), last_result='config_request',
                         config_attempt_at=self.clock(), config_request_url=(
@@ -220,6 +222,7 @@ class RemoteUploader:
                     store.asr_devices = type(data.get('asr_devices_schema')) is int and data['asr_devices_schema'] == 1
                     store.english_fast_path = (type(data.get('english_fast_path_schema')) is int
                                                and data['english_fast_path_schema'] == 1)
+                    store.mobile_view = type(data.get('mobile_view_schema')) is int and data['mobile_view_schema'] == 1
                     self.debug.update(config_enabled=enabled, config_effective_enabled=enabled, last_result='config_valid')
                 except Exception as error:
                     self._defer_retry(store)

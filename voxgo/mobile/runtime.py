@@ -7,17 +7,18 @@ from voxgo.mobile.server import MobileWebSocketManager
 
 
 class MobileRuntime:
-    def __init__(self, notify_user, write_crash_report, is_stopping):
+    def __init__(self, notify_user, write_crash_report, is_stopping, on_view_connected=None):
         self._notify_user = notify_user
         self._write_crash_report = write_crash_report
         self._is_stopping = is_stopping
+        self._on_view_connected = on_view_connected
         self.server = None
         self.loop = None
         self.thread = None
         self.start_error = None
 
     def start(self, websocket_config):
-        self.server = MobileWebSocketManager(websocket_config)
+        self.server = MobileWebSocketManager(websocket_config, self._on_view_connected)
         self.start_error = None
 
         def _run():

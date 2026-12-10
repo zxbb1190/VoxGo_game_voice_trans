@@ -26,7 +26,7 @@ OPUS-MT models (Apache-2.0) run locally with CPU int8 inference and do not requi
 
 ### Installing App Updates
 
-Upgrading from 0.6.2 to 0.6.3 requires a full download to replace the launcher. Open `VoxGo.exe` and wait for the startup window to close. Opening VoxGo again brings back the existing window.
+Upgrading from 0.6.2 to 0.7.0 requires a full download to replace the launcher. Open `VoxGo.exe` and wait for the startup window to close. Opening VoxGo again brings back the existing window.
 
 For later compatible updates, “Patch ready for next launch” means the download is complete. Quit VoxGo from the tray, reopen it and wait for the update to finish. Check the installed version under **Settings → About**. A full download remains available when there is no compatible patch.
 

@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.6.3",
+    [string]$Version = "0.7.0",
     [switch]$SkipLite,
     [switch]$SkipFull,
     [switch]$SkipFullCuda,

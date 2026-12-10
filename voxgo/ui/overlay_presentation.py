@@ -146,13 +146,11 @@ class OverlayPresentation:
             return
         cinema = self.is_cinema()
         controls = self.cinema_controls_visible()
-        self._toolbar.setVisible(not cinema or controls)
-        self._position_handles()
-        self._fit_toolbar()
+        self._toolbar.setVisible(not self._is_locked() and (not cinema or controls))
         self._compact_button.setVisible(not cinema)
+        self._fit_toolbar()
         if cinema:
             self._language_notice.hide()
-            self._beta_notice.hide()
         else:
             self._refresh_language_notice()
         notice = _tr(self._ui_language(), '翻译已暂停', 'Translation paused') if self._paused else self._cinema_problem
@@ -160,6 +158,7 @@ class OverlayPresentation:
         self._cinema_notice.setVisible(cinema and bool(self._cinema_notice.text()))
         if cinema:
             self._fit_cinema_height()
+        self._position_handles()
         self._position_lock_button()
         self._sync_cinema_mouse_passthrough()
         self._refresh_display_mode_button()
@@ -203,7 +202,7 @@ class OverlayPresentation:
         return any(not rect.isEmpty() and rect.adjusted(-8, -8, 8, 8).contains(point) for rect in regions)
 
     def _reveal_cinema_controls(self):
-        if not self.is_cinema() or not self.isVisible():
+        if not self.is_cinema() or not self.isVisible() or self._is_locked():
             return
         self._cinema_hover_left_at = None
         if not self._cinema_hovered:
@@ -212,7 +211,7 @@ class OverlayPresentation:
             self._refresh_display_controls()
 
     def _poll_cinema_hover(self):
-        if not self.is_cinema() or not self.isVisible() or not hasattr(self, '_lock_button'):
+        if not self.is_cinema() or not self.isVisible() or self._is_locked() or not hasattr(self, '_lock_button'):
             return
         inside = self._cinema_pointer_inside(QCursor.pos()) or self._dragging or self._resizing or self._lock_button.isDown()
         if inside or self._cinema_handle.drag_offset is not None:

@@ -48,8 +48,9 @@ def mobile_static_dir() -> Path:
 class MobileWebSocketManager:
     """手机端 WebSocket 连接管理器"""
 
-    def __init__(self, config: WebSocketConfig = None):
+    def __init__(self, config: WebSocketConfig = None, on_view_connected=None):
         self.config = config or WebSocketConfig()
+        self._on_view_connected = on_view_connected
         self._connections: Set[WebSocket] = set()
         self._app = FastAPI(title=f"{APP_NAME} Mobile")
         self._server = None
@@ -90,6 +91,9 @@ class MobileWebSocketManager:
                     "message": "已连接到 VoxGo 服务器",
                     "timestamp": time.time(),
                 })
+
+                if self._on_view_connected is not None:
+                    self._on_view_connected()
 
                 while True:
                     data = await websocket.receive_text()

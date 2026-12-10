@@ -68,6 +68,37 @@ class UiFiveLanguageTests(unittest.TestCase):
                     self.assertEqual((d.whisper_config.device, d.whisper_config.cpu_threads), ("auto", 3))
                 d.close()
 
+    def test_advanced_response_mode_and_speech_selectors_stay_in_sync(self):
+        dialog = SettingsDialog(OverlayConfig(), HotkeyConfig(), whisper_config=WhisperDeviceConfig(device="cpu"))
+        try:
+            advanced, speech = dialog.tuning_latency_mode_combo, dialog.latency_mode_combo
+            advanced.setCurrentIndex(advanced.findData("custom"))
+            self.assertEqual(speech.currentData(), "custom")
+            self.assertTrue(dialog.chunk_duration_spin.isEnabled())
+            dialog.chunk_duration_spin.setValue(160)
+            self.assertEqual(dialog._current_audio_config().chunk_duration_ms, 160)
+            speech.setCurrentIndex(speech.findData("balanced"))
+            self.assertEqual(advanced.currentData(), "balanced")
+            self.assertFalse(dialog.chunk_duration_spin.isEnabled())
+            with patch('voxgo.runtime.cuda_runtime.cuda_device_available', return_value=True):
+                dialog.whisper_device_combo.setCurrentIndex(dialog.whisper_device_combo.findData("cuda"))
+                for combo in (speech, advanced):
+                    self.assertEqual(combo.currentData(), "balanced")
+                    self.assertFalse(combo.model().item(combo.findData("fast")).isEnabled())
+        finally:
+            dialog.close()
+
+    def test_mobile_qr_explains_the_action_in_each_language(self):
+        for language, _ in UI_LANGUAGE_OPTIONS:
+            overlay = GameOverlay(app_config=RuntimeConfig(language=language))
+            try:
+                title = localize_text(language, "View translations on your phone")
+                self.assertEqual(overlay._qr_popup.windowTitle(), title)
+                self.assertEqual(overlay._qr_button.toolTip(), title)
+                self.assertEqual(overlay._qr_title.text(), localize_text(language, "Scan to view translations"))
+            finally:
+                overlay.close()
+
     def test_proxy_controls_preserve_manual_address_in_all_five_languages(self):
         for language, _ in UI_LANGUAGE_OPTIONS:
             with self.subTest(language=language):

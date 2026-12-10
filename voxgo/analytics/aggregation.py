@@ -14,10 +14,12 @@ from .daily_metrics import METRICS, LIMIT, valid_asr_devices, valid_english_fast
 from .language_usage import usage_map, usage_rows, validate_totals, MAX_COUNT
 from . import subtitle_usage
 
-PENDING_SLOTS = ('english_pending', 'device_pending', 'first_run_pending', 'subtitle_pending', 'language_pending', 'pending')
+PENDING_SLOTS = ('mobile_pending', 'english_pending', 'device_pending', 'first_run_pending', 'subtitle_pending', 'language_pending', 'pending')
 
 
 def pending_slot(payload):
+    if 'mobile_view_used' in payload:
+        return 'mobile_pending'
     if 'english_fast_path' in payload:
         return 'english_pending'
     if 'asr_devices' in payload:
@@ -92,6 +94,7 @@ class AggregateStore:
         self.first_run_funnel = None
         self.asr_devices = None
         self.english_fast_path = None
+        self.mobile_view = None
         from voxgo.package_info import package_type as current_package_type
         self.package_type = current_package_type() if package_type is None else package_type
 
@@ -148,7 +151,8 @@ class AggregateStore:
                 if not all(subtitle_usage.valid_counts(counts) for counts in seen.values()):
                     raise ValueError('invalid subtitle shard counts')
             for field, slot, validate in (('asr_devices', 'device_pending', valid_asr_devices),
-                                          ('english_fast_path', 'english_pending', valid_english_fast_path)):
+                                          ('english_fast_path', 'english_pending', valid_english_fast_path),
+                                          ('mobile_view_used', 'mobile_pending', lambda value: type(value) is bool)):
                 if field in entry and not validate(entry[field]):
                     raise ValueError(f'invalid aggregate {field}')
                 pending = entry.get(slot)
@@ -259,6 +263,10 @@ class AggregateStore:
         return 'asr_devices' in entry and (entry.get('device_payload_enabled', True)
                                            if self.asr_devices is None else self.asr_devices)
 
+    def _include_mobile(self, entry):
+        return 'mobile_view_used' in entry and (entry.get('mobile_payload_enabled', False)
+                                                if self.mobile_view is None else self.mobile_view)
+
     def _include_english(self, entry):
         return 'english_fast_path' in entry and (entry.get('english_payload_enabled', True)
                                                  if self.english_fast_path is None else self.english_fast_path)
@@ -336,6 +344,11 @@ class AggregateStore:
                 if merged != entry.get('asr_devices'):
                     entry['asr_devices'] = merged
                     changed.add(path.stem)
+            mobile = shard.get('mobile_view_used')
+            previous_mobile = entry.get('mobile_view_used')
+            if type(mobile) is bool and previous_mobile is not True and mobile != previous_mobile:
+                entry['mobile_view_used'] = mobile
+                changed.add(path.stem)
             english = shard.get('english_fast_path')
             if valid_english_fast_path(english):
                 previous_flags = entry.get('english_fast_path', {})
@@ -405,6 +418,12 @@ class AggregateStore:
             if (include_english != entry.get('english_payload_enabled', False)
                     or (include_english and entry.get('english_revision') != entry['revision'])):
                 changed.add(day)
+            include_mobile = self._include_mobile(entry)
+            if (include_mobile != entry.get('mobile_payload_enabled', False)
+                    or (include_mobile and entry.get('mobile_revision') != entry['revision'])):
+                changed.add(day)
+            if entry.get('mobile_pending') and entry['mobile_pending']['revision'] < entry['revision']:
+                entry['mobile_pending'] = None
             if entry.get('english_pending') and entry['english_pending']['revision'] < entry['revision']:
                 entry['english_pending'] = None
             if (include_devices != entry.get('device_payload_enabled', False)
@@ -457,6 +476,11 @@ class AggregateStore:
                 entry['english_revision'] = entry['revision']
             if 'english_fast_path' in entry:
                 entry['english_payload_enabled'] = include_english
+            include_mobile = self._include_mobile(entry)
+            if include_mobile:
+                payload['mobile_view_used'] = entry['mobile_view_used']
+                entry['mobile_revision'] = entry['revision']
+            entry['mobile_payload_enabled'] = include_mobile
             payload['snapshot_id'] = self._snapshot_id(payload)
             # Keep new payloads in their own slot so a rollback never posts an
             # unnegotiated field. Existing versions can still read coarse totals.

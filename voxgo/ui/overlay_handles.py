@@ -39,13 +39,25 @@ class CinemaHandle(QWidget):
 
     def sync(self):
         owner = self.owner
-        if not owner.isVisible() or owner.isMinimized() or not owner.is_cinema():
+        if not owner.isVisible() or owner.isMinimized() or not owner.is_cinema() or owner._is_locked():
             self.drag_offset = None
             self.hide()
             return
-        self.move(owner.x() + 3, owner.y() + owner.height() - 29)
+        close = owner._quit_button
+        right = close.mapToGlobal(QPoint(close.width(), 0))
+        screen = QApplication.screenAt(right - QPoint(1, 0)) or owner.screen()
+        area = screen.availableGeometry()
+        x, y = min(right.x() + 10, area.right() + 1 - self.width()), right.y()
+        # Use the space above (or below) the close button at the screen edge.
+        if x < right.x() + 4:
+            x = right.x() - self.width()
+            y -= self.height() + 5
+            if y < area.top():
+                y = right.y() + close.height() + 5
+        self.move(max(area.left(), min(x, area.right() + 1 - self.width())),
+                  max(area.top(), min(y, area.bottom() + 1 - self.height())))
         if self.drag_offset is None:
-            self.setCursor(Qt.PointingHandCursor if owner._is_locked() else Qt.OpenHandCursor)
+            self.setCursor(Qt.OpenHandCursor)
         if not self.isVisible():
             self.show()
             self.raise_()
@@ -76,7 +88,7 @@ class CinemaHandle(QWidget):
             return
         self.owner._reveal_cinema_controls()
         if self.owner._can_interact():
-            self.drag_offset = event.globalPos() - self.pos()
+            self.drag_offset = event.globalPos() - self.owner.pos()
             self.setCursor(Qt.ClosedHandCursor)
         event.accept()
 
@@ -86,7 +98,7 @@ class CinemaHandle(QWidget):
             return
         screen = QApplication.screenAt(event.globalPos()) or owner.screen() or QApplication.primaryScreen()
         area = screen.availableGeometry()
-        pos = event.globalPos() - self.drag_offset - QPoint(3, owner.height() - 29)
+        pos = event.globalPos() - self.drag_offset
         x = max(area.left(), min(pos.x(), area.right() + 1 - owner.width()))
         y = max(area.top(), min(pos.y(), area.bottom() + 1 - owner.height()))
         owner.move(x, y)

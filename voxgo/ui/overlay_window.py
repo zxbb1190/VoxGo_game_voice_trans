@@ -45,7 +45,6 @@ from voxgo.ui.config_models import (
     WhisperDeviceConfig,
     _speech_language_options,
     _translation_language_notice,
-    _beta_language_notice,
     _hotkey_label,
     _tr,
 )
@@ -276,6 +275,9 @@ class GameOverlay(OverlayPresentation, QWidget):
         # 顶部工具条
         self._toolbar = QFrame()
         self._toolbar.setObjectName("toolbar")
+        toolbar_policy = self._toolbar.sizePolicy()
+        toolbar_policy.setRetainSizeWhenHidden(True)
+        self._toolbar.setSizePolicy(toolbar_policy)
         toolbar_layout = QHBoxLayout()
         toolbar_layout.setContentsMargins(2, 0, 2, 0)
         toolbar_layout.setSpacing(3)
@@ -342,7 +344,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._qr_button = QToolButton()
         self._qr_button.setObjectName("qrButton")
         self._qr_button.setIcon(_make_icon("qr", MUTED))
-        self._qr_button.setToolTip(_tr(ui_language, "手机二维码", "Mobile QR Code"))
+        self._qr_button.setToolTip(_tr(ui_language, "用手机查看翻译", "View translations on your phone"))
         self._qr_button.setFixedSize(28, 24)
         self._qr_button.setCursor(Qt.PointingHandCursor)
         self._qr_button.installEventFilter(self)
@@ -388,10 +390,6 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._language_notice.setWordWrap(True)
         self._language_notice.setStyleSheet("color: #EAB86A; font-size: 11px;")
         self._layout.addWidget(self._language_notice)
-        self._beta_notice = QLabel()
-        self._beta_notice.setWordWrap(True)
-        self._beta_notice.setStyleSheet("color: #A8BAC8; font-size: 11px;")
-        self._layout.addWidget(self._beta_notice)
         self._refresh_language_notice()
 
         self._model_preparation_status = ModelPreparationStatus(
@@ -409,6 +407,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._qr_popup.setObjectName("qrPopup")
         self._qr_popup.setStyleSheet("""
             QFrame#qrPopup { background:#17222e; border:1px solid #405365; border-radius:9px; }
+            QLabel#qrTitle { color:#eaf1f8; font-weight:600; }
             QLabel#qrUrl { color:#c6d5e3; font-size:11px; }
         """)
         self._qr_popup.installEventFilter(self)
@@ -417,10 +416,15 @@ class GameOverlay(OverlayPresentation, QWidget):
         qr_layout.setSpacing(6)
         self._qr_popup.setLayout(qr_layout)
         self._qr_widget = QrCodeWidget(parent=self._qr_popup)
+        self._qr_title = QLabel()
+        self._qr_title.setObjectName("qrTitle")
+        self._qr_title.setAlignment(Qt.AlignCenter)
+        self._qr_title.setWordWrap(True)
         self._qr_url_label = QLabel()
         self._qr_url_label.setObjectName("qrUrl")
         self._qr_url_label.setAlignment(Qt.AlignCenter)
         self._qr_url_label.setWordWrap(True)
+        qr_layout.addWidget(self._qr_title)
         qr_layout.addWidget(self._qr_widget)
         qr_layout.addWidget(self._qr_url_label)
         self._qr_popup.hide()
@@ -754,10 +758,6 @@ class GameOverlay(OverlayPresentation, QWidget):
             notice = _translation_language_notice(self.translation_config, self._ui_language())
             self._language_notice.setText(notice)
             self._language_notice.setVisible(bool(notice))
-        if hasattr(self, "_beta_notice"):
-            notice = _beta_language_notice(self.translation_config, self._ui_language())
-            self._beta_notice.setText(notice)
-            self._beta_notice.setVisible(bool(notice))
 
     def _set_combo_language(self, combo: QComboBox, language: str):
         for index in range(combo.count()):
@@ -794,11 +794,18 @@ class GameOverlay(OverlayPresentation, QWidget):
                 self.update_config,
             )
 
+    def _refresh_qr_title(self, ui_language):
+        title = _tr(ui_language, "用手机查看翻译", "View translations on your phone")
+        self._qr_button.setToolTip(title)
+        self._qr_button.setAccessibleName(title)
+        self._qr_popup.setWindowTitle(title)
+        self._qr_title.setText(_tr(ui_language, "扫码在手机上查看翻译", "Scan to view translations"))
+
     def _setup_qr_code(self):
+        self._refresh_qr_title(self._ui_language())
         url = self.config.mobile_url or self._guess_mobile_url()
         self._qr_widget.set_text(url)
         self._qr_url_label.setText(url)
-        self._qr_popup.setToolTip(url)
         self._qr_popup.adjustSize()
 
     def _fit_toolbar(self):
@@ -864,7 +871,7 @@ class GameOverlay(OverlayPresentation, QWidget):
                 "Exit compact overlay" if compact else "Compact overlay",
             ))
         if hasattr(self, "_qr_button"):
-            self._qr_button.setToolTip(_tr(ui_language, "手机二维码", "Mobile QR Code"))
+            self._refresh_qr_title(ui_language)
         if hasattr(self, "_settings_button"):
             self._settings_button.setToolTip(_tr(ui_language, "浮窗设置", "Overlay Settings"))
         self._refresh_language_notice()
@@ -1196,13 +1203,15 @@ class GameOverlay(OverlayPresentation, QWidget):
     def _toggle_lock(self, checked=None):
         self.config.locked = not self._is_locked()
         self._refresh_lock_state()
+        if self.is_cinema() and not self._is_locked():
+            self._reveal_cinema_controls()
         self.presentation_changed.emit()
 
     def _refresh_lock_state(self):
-        if self.is_cinema() and self._cinema_hovered:
-            # Keep unlock visible while the pointer crosses from the old toolbar.
-            self._cinema_hover_origin = self.frameGeometry()
         locked = self._is_locked()
+        if locked:
+            self._cinema_hovered = False
+            self._cinema_hover_left_at = None
         self.config.locked = locked
         self._dragging = False
         self._resizing = False
@@ -1245,9 +1254,10 @@ class GameOverlay(OverlayPresentation, QWidget):
         self.update()
 
     def _style_lock_button(self):
+        # Windows skips fully transparent pixels when hit-testing layered windows.
         self._lock_button.setAttribute(Qt.WA_TranslucentBackground)
         self._lock_button.setStyleSheet("""
-            QToolButton {background:transparent; border:0; border-radius:6px;}
+            QToolButton {background:rgba(0, 0, 0, 1%); border:0; border-radius:6px;}
             QToolButton:hover {background:#293a4b;}
             QToolButton:checked {background:#21433e;}
         """)
@@ -1288,16 +1298,15 @@ class GameOverlay(OverlayPresentation, QWidget):
     def _position_lock_button(self):
         if not hasattr(self, "_lock_button") or not hasattr(self, "_lock_slot"):
             return
-        if not self.isVisible():
+        if (not self.isVisible() or self.isMinimized()
+                or (self.is_cinema() and not (self._is_locked() or self.cinema_controls_visible()))):
             self._lock_button.hide()
             return
-        if self.is_cinema() and not self._cinema_hovered:
-            self._lock_button.hide()
-            return
-        self._layout.activate()
-        anchor = (self._lock_slot.mapToGlobal(QPoint(0, 0)) if self._toolbar.isVisible()
-                  else self.mapToGlobal(QPoint(self.width() - 40, self._layout.contentsMargins().top())))
-        self._lock_button.move(anchor)
+        self._layout_toolbar()
+        slot = self._quit_button if self._is_locked() else self._lock_slot
+        anchor = slot.mapToGlobal(QPoint())
+        if not self._lock_button.isDown() and self._lock_button.pos() != anchor:
+            self._lock_button.move(anchor)
         if self.isVisible():
             self._lock_button.show()
             self._lock_button.raise_()
@@ -1845,9 +1854,15 @@ class GameOverlay(OverlayPresentation, QWidget):
             return self.config.compact_width, self.config.compact_height
         return self.config.window_width, self.config.window_height
 
+    def _layout_toolbar(self):
+        # The retained toolbar rectangle still anchors the native buttons while hidden.
+        self._layout.activate()
+        self._toolbar.layout().setGeometry(self._toolbar.contentsRect())
+
     def _position_handles(self):
         if not hasattr(self, '_resize_corner'):
             return
+        self._layout_toolbar()
         self._cinema_handle.sync()
         self._resize_corner.move(self.width() - 20, self.height() - 20)
         self._resize_corner.setVisible(not self.is_cinema() and self._can_interact())

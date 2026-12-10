@@ -114,6 +114,7 @@ class VoxGoApp:
             self._notify_user,
             self._write_crash_report,
             lambda: self._stopping,
+            on_view_connected=lambda: self._analytics_call("record_mobile_view_connected"),
         )
         self._qt_app = None
         self._tray = TrayController(self)
@@ -1633,7 +1634,7 @@ class VoxGoApp:
         try:
             from voxgo.analytics.client import AuthorizedAnalytics
             self._analytics = AuthorizedAnalytics(self._runtime_dir(), APP_VERSION, lambda: self.config.app,
-                english_setting=lambda: self.config.whisper.pure_english_environment)
+                english_setting=lambda: self.config.whisper.pure_english_environment, mobile_view=True)
             self._translation.analytics = self._analytics
         except Exception:
             self._analytics = None

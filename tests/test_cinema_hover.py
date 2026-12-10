@@ -134,16 +134,12 @@ class CinemaHoverTests(unittest.TestCase):
         self.elapse(.71)
         self.assertLess(self.overlay.height(), height)
 
-    def test_locked_overlay_reveals_clickable_unlock_without_enter_events(self):
+    def test_locked_overlay_keeps_clickable_unlock_without_enter_events(self):
         self.overlay._toggle_lock()
         self.pump()
         self.assertTrue(self.overlay.testAttribute(Qt.WA_TransparentForMouseEvents))
-        self.assertFalse(self.overlay._lock_button.isVisible())
-        # Locked windows do not receive Enter events; the cursor poll must suffice.
-        view = self.overlay._cinema_view
-        self.cursor = view.mapToGlobal(view.visible_text_rects()[0].center())
-        QTest.qWait(170)
         self.assertTrue(self.overlay._lock_button.isVisible())
+        self.assertFalse(self.overlay._cinema_handle.isVisible())
         self.assertFalse(self.overlay._toolbar.isVisible())
         self.assertFalse(hasattr(self.overlay, "_live_check_button"))
         self.assertTrue(self.overlay.testAttribute(Qt.WA_TransparentForMouseEvents))
@@ -167,19 +163,15 @@ class CinemaHoverTests(unittest.TestCase):
     def test_lock_layout_transition_keeps_path_to_unlock_visible(self):
         self.point_at(self.overlay)
         self.point_at(self.overlay._lock_button)
-        old_pointer = QPoint(self.cursor)
+        unlock_position = self.overlay._quit_button.mapToGlobal(QPoint())
         self.overlay._lock_button.click()
         self.pump()
         self.assertTrue(self.overlay.config.locked)
-        self.cursor = old_pointer
-        self.elapse(3)
-        self.assertTrue(self.overlay._lock_button.isVisible())
-        self.point_at(self.overlay._lock_button)
-        self.elapse(3)
-        self.assertTrue(self.overlay._lock_button.isVisible())
         self.leave()
-        self.elapse(.71)
-        self.assertFalse(self.overlay._lock_button.isVisible())
+        self.elapse(3)
+        self.assertTrue(self.overlay._lock_button.isVisible())
+        self.assertEqual(self.overlay._lock_button.pos(), unlock_position)
+        self.assertFalse(self.overlay._toolbar.isVisible())
 
     def test_drag_and_resize_hold_controls_until_operation_finishes(self):
         self.point_at(self.overlay)

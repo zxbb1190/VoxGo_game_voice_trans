@@ -99,11 +99,12 @@ class CinemaControlsTests(unittest.TestCase):
         self.assertFalse(self.overlay._toolbar.isVisible())
         self.assertTrue(self.overlay.testAttribute(Qt.WA_TransparentForMouseEvents))
 
-    def test_locked_empty_stays_invisible_but_caption_reveals_only_unlock(self):
+    def test_locked_cinema_keeps_only_unlock_even_without_subtitles(self):
         self.overlay._toggle_lock()
         self.cursor = self.overlay.frameGeometry().center()
         self.overlay._poll_cinema_hover()
-        self.assertFalse(self.overlay._lock_button.isVisible())
+        self.assertTrue(self.overlay._lock_button.isVisible())
+        self.assertFalse(self.overlay._cinema_handle.isVisible())
         self.add_caption()
         self.hover_caption()
         self.assertFalse(self.overlay._toolbar.isVisible())
@@ -125,6 +126,16 @@ class CinemaControlsTests(unittest.TestCase):
             self.assertEqual(frame.pixelColor(1, y).alpha(), 0)
         self.overlay.set_display_mode('classic')
         self.assertTrue(self.overlay._source_button.isVisible())
+
+    def test_unlocked_button_has_hit_target_away_from_icon(self):
+        self.overlay.set_display_mode('classic')
+        self.overlay.show()
+        self.qt.processEvents()
+        button = self.overlay._lock_button
+        self.assertFalse(button.isChecked())
+        # The left interior is outside the icon. Its nonzero alpha keeps the
+        # layered Windows button in the hit test at this point.
+        self.assertGreater(button.grab().toImage().pixelColor(4, 12).alpha(), 0)
 
     def test_toolbar_button_switches_both_ways_without_touching_pipeline(self):
         self.add_caption()

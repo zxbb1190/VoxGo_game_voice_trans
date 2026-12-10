@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, for example 0.6.3"
+        description: "Release version, for example 0.7.0"
         required: true
-        default: "0.6.3"
+        default: "0.7.0"
       register_only:
         description: "Only register and verify credentials. Do not build or publish."
         type: boolean

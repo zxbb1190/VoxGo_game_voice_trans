@@ -3,7 +3,7 @@
 from typing import List, Optional
 from dataclasses import replace
 
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QSignalBlocker, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -59,7 +59,6 @@ from voxgo.ui.config_models import (
     _start_button_cooldown,
     _tr,
     _translation_language_notice,
-    _beta_language_notice,
     _update_channel_options,
     _whisper_device_options,
 )
@@ -307,9 +306,6 @@ class SettingsDialog(QDialog):
         self.provider_hint = QLabel()
         self.provider_hint.setWordWrap(True)
         translation_form.addRow(self.provider_hint)
-        self.beta_language_hint = QLabel()
-        self.beta_language_hint.setWordWrap(True)
-        translation_form.addRow(self.beta_language_hint)
 
         self.api_key_input = QLineEdit(self.translation_config.api_key)
         self.api_key_input.setEchoMode(QLineEdit.Password)
@@ -412,7 +408,8 @@ class SettingsDialog(QDialog):
             "Fast uses CPU int8 and a base-level model. Accurate is suited to meetings, slower speech and heavier accents.",
         ))
         self._fill_latency_modes()
-        self.latency_mode_combo.currentIndexChanged.connect(self._latency_mode_changed)
+        self.latency_mode_combo.currentIndexChanged.connect(
+            lambda: self._latency_mode_changed(self.latency_mode_combo))
         audio_form.addRow(_tr(self._ui_language, "响应模式", "Response Mode"), self.latency_mode_combo)
 
         self.whisper_device_combo = QComboBox()
@@ -475,9 +472,15 @@ class SettingsDialog(QDialog):
         audio_form.addRow(_tr(self._ui_language, "英文快路径", "English Fast Path"), self.pure_english_environment_check)
 
     def _init_tuning_controls(self, advanced_form):
+        self.tuning_latency_mode_combo = QComboBox()
+        self.tuning_latency_mode_combo.setToolTip(self.latency_mode_combo.toolTip())
+        advanced_form.addRow(_tr(self._ui_language, "响应模式", "Response Mode"), self.tuning_latency_mode_combo)
+        self.tuning_latency_mode_combo.currentIndexChanged.connect(
+            lambda: self._latency_mode_changed(self.tuning_latency_mode_combo))
+        self._fill_latency_modes()
         self.latency_hint_label = QLabel()
         self.latency_hint_label.setWordWrap(True)
-        self.latency_hint_label.setMinimumHeight(42)
+        self.latency_hint_label.setMinimumHeight(22)
         self.latency_hint_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.MinimumExpanding)
         advanced_form.addRow(_tr(self._ui_language, "识别调校", "Recognition Tuning"), self.latency_hint_label)
 
@@ -855,32 +858,37 @@ class SettingsDialog(QDialog):
         self._refresh_model_download_source_ui()
 
     def _fill_latency_modes(self):
-        self.latency_mode_combo.blockSignals(True)
-        self.latency_mode_combo.clear()
-        selected_mode = normalize_latency_mode(getattr(self.audio_config, "latency_mode", LATENCY_MODE_BALANCED))
-        selected_row = 0
-        for row, (mode, label) in enumerate(_audio_latency_mode_options(self._ui_language)):
-            self.latency_mode_combo.addItem(label, mode)
-            if mode == selected_mode:
-                selected_row = row
-        self.latency_mode_combo.setCurrentIndex(selected_row)
-        self.latency_mode_combo.blockSignals(False)
+        mode = normalize_latency_mode(getattr(self.audio_config, "latency_mode", LATENCY_MODE_BALANCED))
+        options = _audio_latency_mode_options(self._ui_language)
+        for combo in self._latency_mode_selectors():
+            with QSignalBlocker(combo):
+                combo.clear()
+                for value, label in options:
+                    combo.addItem(label, value)
+                combo.setCurrentIndex(combo.findData(mode))
         if hasattr(self, "device_hint"):
             self.refresh_recognition_controls()
+
+    def _latency_mode_selectors(self):
+        tuning = getattr(self, "tuning_latency_mode_combo", None)
+        return (self.latency_mode_combo,) if tuning is None else (self.latency_mode_combo, tuning)
+
+    def _set_latency_mode_selection(self, mode):
+        self.audio_config.latency_mode = mode
+        for combo in self._latency_mode_selectors():
+            with QSignalBlocker(combo):
+                combo.setCurrentIndex(combo.findData(mode))
+        self._refresh_latency_preset_controls()
 
     def refresh_recognition_controls(self, device_changed=False):
         device = self.whisper_device_combo.currentData()
         gpu = uses_gpu_profile(device, getattr(self.whisper_config, "auto_cpu_fallback", False))
-        fast = self.latency_mode_combo.findData(LATENCY_MODE_FAST)
-        self.latency_mode_combo.model().item(fast).setEnabled(not gpu)
+        for combo in self._latency_mode_selectors():
+            combo.model().item(combo.findData(LATENCY_MODE_FAST)).setEnabled(not gpu)
         mode = self.latency_mode_combo.currentData()
         if device_changed or (gpu and mode == LATENCY_MODE_FAST):
             mode = LATENCY_MODE_BALANCED if gpu else LATENCY_MODE_FAST
-            self.latency_mode_combo.blockSignals(True)
-            self.latency_mode_combo.setCurrentIndex(self.latency_mode_combo.findData(mode))
-            self.latency_mode_combo.blockSignals(False)
-            self.audio_config.latency_mode = mode
-            self._refresh_latency_preset_controls()
+            self._set_latency_mode_selection(mode)
         self.cpu_threads_spin.setEnabled(not gpu)
         if device_changed and not gpu:
             self.cpu_threads_spin.blockSignals(True)
@@ -915,9 +923,8 @@ class SettingsDialog(QDialog):
                 self.gpu_warning.show()
                 self.gpu_warning_timer.start()
 
-    def _latency_mode_changed(self, *args):
-        self.audio_config.latency_mode = normalize_latency_mode(self.latency_mode_combo.currentData())
-        self._refresh_latency_preset_controls()
+    def _latency_mode_changed(self, combo):
+        self._set_latency_mode_selection(normalize_latency_mode(combo.currentData()))
         self._preview()
 
     def _refresh_latency_preset_controls(self):
@@ -928,14 +935,14 @@ class SettingsDialog(QDialog):
             if is_custom:
                 self.latency_hint_label.setText(_tr(
                     self._ui_language,
-                    "当前为自定义模式。\n可以调整下面的识别切段参数。",
-                    "Custom mode is enabled.\nYou can adjust the recognition segmentation parameters below.",
+                    "可以调整下面的识别切段参数。",
+                    "Adjust the recognition segmentation parameters below.",
                 ))
             else:
                 self.latency_hint_label.setText(_tr(
                     self._ui_language,
-                    "切段参数由响应模式预设控制。\n要修改请到“语音”页改为“自定义”。",
-                    "These segmentation parameters are controlled by the response-mode preset.\nSwitch Response Mode to Custom on the Speech tab before editing them.",
+                    "选择「自定义」即可调整下面的识别切段参数。",
+                    "Select Custom to edit the recognition segmentation parameters below.",
                 ))
         controls = (
             ("chunk_duration_ms", "chunk_duration_spin", int),
@@ -1069,9 +1076,6 @@ class SettingsDialog(QDialog):
         # Evaluate the selected provider without mutating it or choosing an online fallback.
         notice_config = replace(self.translation_config, provider=provider)
         notice = _translation_language_notice(notice_config, self._ui_language)
-        beta_notice = _beta_language_notice(notice_config, self._ui_language)
-        self.beta_language_hint.setText(beta_notice)
-        self.beta_language_hint.setVisible(bool(beta_notice))
         if hasattr(self, "provider_hint"):
             if notice:
                 self.provider_hint.setText(notice)

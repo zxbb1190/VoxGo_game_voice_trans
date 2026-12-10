@@ -117,6 +117,37 @@ class OverlayPolishTests(unittest.TestCase):
         self.assertFalse(w._resize_hit_test(w.rect().bottomRight()))
         self.assertTrue(w._lock_button.isVisible())
 
+    def test_lock_hides_toolbar_in_both_window_sizes_and_keeps_subtitles(self):
+        w = self.w
+        for compact in (False, True):
+            w.set_compact_mode(compact)
+            self.pump()
+            anchor = w._lock_button.pos()
+            locked_anchor = w._quit_button.mapToGlobal(QPoint())
+            w._lock_button.click()
+            self.pump()
+            self.assertFalse(w._toolbar.isVisible())
+            self.assertTrue(w._scroll_area.isVisible())
+            self.assertTrue(w._lock_button.isVisible())
+            self.assertEqual(w._lock_button.pos(), locked_anchor)
+            w._lock_button.click()
+            self.pump()
+            self.assertTrue(w._toolbar.isVisible())
+            self.assertEqual(w._lock_button.pos(), anchor)
+
+    def test_cinema_dot_avoids_close_at_right_screen_edge(self):
+        w = self.w
+        w.set_display_mode('cinema')
+        area = w.screen().availableGeometry()
+        w.move(area.right() + 1 - w.width(), area.top())
+        w._reveal_cinema_controls()
+        self.pump()
+        dot = w._cinema_handle.frameGeometry()
+        close = w._quit_button
+        self.assertTrue(area.contains(dot))
+        self.assertFalse(dot.intersects(close.rect().translated(close.mapToGlobal(QPoint()))))
+        self.assertEqual(w._toolbar.geometry().right(), w.width() - w._layout.contentsMargins().right() - 1)
+
     def test_empty_cinema_dot_opens_on_hover_and_drag_moves_subtitle_anchor(self):
         w = self.w
         w.set_display_mode('cinema')
@@ -126,10 +157,16 @@ class OverlayPolishTests(unittest.TestCase):
         self.assertFalse(dot.testAttribute(Qt.WA_TransparentForMouseEvents))
         self.assertFalse(w._toolbar.isVisible())
         self.assertTrue(w.testAttribute(Qt.WA_TransparentForMouseEvents))
+        idle_pos = dot.pos()
         self.cursor.pos.return_value = dot.frameGeometry().center()
         w._poll_cinema_hover()
         self.pump()
         self.assertTrue(w._toolbar.isVisible() and w._settings_button.isVisible())
+        self.assertTrue(dot.frameGeometry().contains(idle_pos + dot.rect().center()))
+        quit_button = w._quit_button
+        close_right = quit_button.mapToGlobal(QPoint(quit_button.width(), 0))
+        self.assertGreater(dot.x(), close_right.x())
+        self.assertEqual(dot.y(), close_right.y())
         bottom = w.config.cinema_bottom
         position = dot.pos()
         self.drag(dot, 0, -35)
@@ -161,20 +198,17 @@ class OverlayPolishTests(unittest.TestCase):
         w.move(w.pos() - QPoint(0, 35))
         self.pump()
         self.assertTrue(invitation.isVisible())
-        self.assertEqual(dot.pos(), position - QPoint(0, 35))
+        self.assertEqual(dot.x(), position.x())
+        self.assertEqual(dot.y(), w._quit_button.mapToGlobal(QPoint()).y())
         self.assertEqual(w.config.cinema_bottom, bottom - 35)
 
     def test_unlock_remains_accessible_and_pointer_outside_restores_passthrough(self):
         w = self.w
         w.set_display_mode('cinema')
         w._toggle_lock()
-        self.cursor.pos.return_value = w._cinema_handle.frameGeometry().center()
-        w._poll_cinema_hover()
         self.assertTrue(w._lock_button.isVisible())
         self.assertFalse(w._toolbar.isVisible())
-        before = w.pos()
-        self.drag(w._cinema_handle, 0, -23)
-        self.assertEqual(w.pos(), before)
+        self.assertFalse(w._cinema_handle.isVisible())
         w._lock_button.click()
         self.assertTrue(w._toolbar.isVisible())
         self.cursor.pos.return_value = QPoint(-10000, -10000)
