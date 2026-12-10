@@ -49,6 +49,15 @@ def sync_site(root, version, release, hashes, mirror_verified=False):
     if release.get('tag_name') != tag or release.get('draft') or release.get('prerelease') or not release.get('published_at'):
         raise ValueError('Expected the published stable release for the requested version')
     zh, en = release_notes(release.get('body', ''))
+    update_notes = root / f'docs/releases/{tag}.update-notes.json'
+    if update_notes.is_file():
+        short = json.loads(update_notes.read_text('utf-8-sig'))
+        if (not isinstance(short, dict) or set(short) != {'zh', 'en'}
+                or any(not isinstance(points, list) or not points
+                       or any(not isinstance(point, str) or not point.strip() for point in points)
+                       for points in short.values())):
+            raise ValueError(f'Expected non-empty Chinese and English update notes in {update_notes.name}')
+        zh, en = short['zh'], short['en']
     assets = {asset['name']: asset for asset in release.get('assets', [])}
     values = {}
     for edition in EDITIONS:

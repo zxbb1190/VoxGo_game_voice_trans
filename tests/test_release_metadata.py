@@ -121,6 +121,20 @@ class ReleaseMetadataTests(unittest.TestCase):
                 self.assertNotIn('v0.6.0 candidate', readme)
                 self.assertNotIn('v0.6.0 候选', readme)
 
+    def test_short_notes_appear_in_update_manifest_and_leave_release_text_intact(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, original, hashes, release = self.fixture(folder)
+            short = {'zh': ['修复了已知问题。'], 'en': ['Fixed known issues.']}
+            path = root / 'docs/releases/v0.6.0.update-notes.json'
+            path.write_text(json.dumps(short), encoding='utf8')
+            metadata.sync_site(root, '0.6.0', release, hashes)
+            manifest = json.loads((root / 'docs/update.json').read_text('utf8'))
+            self.assertEqual(manifest['notes_zh'], short['zh'])
+            self.assertEqual(manifest['notes_en'], short['en'])
+            self.assertEqual(manifest['notes'], short['en'])
+            self.assertEqual(release['body'], original)
+            self.assertIn('Beta', '\n'.join(changelog.release_notes(release['body'])[1]))
+
     def test_verified_mirror_and_real_notes_generate_all_three_locales(self):
         with tempfile.TemporaryDirectory() as folder:
             root, _, hashes, release = self.fixture(folder)
