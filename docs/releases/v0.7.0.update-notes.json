@@ -1,14 +1,20 @@
 {
   "zh": [
-    "浮窗、设置和首次向导换上统一的深色界面。普通和紧凑浮窗可调整大小，电影模式的操作圆点移到了右上角。",
-    "从浮窗顶部快速切换音源。扫码可在手机上看实时字幕，按住 Ctrl+Alt+H 可回看最近字幕。",
-    "本次需下载完整包更新启动器。从软件内更新会保留设置和已下载的模型。",
-    "修复了已知问题。"
+    "优化主界面、设置和手机字幕页的配色、布局与交互，让各个界面的操作体验更统一。",
+    "可从浮窗左上角快速切换音源，也可选择只翻译指定应用的声音。",
+    "扫码即可在手机上看实时字幕。按住 Ctrl+Alt+H 可回看最近的字幕，快捷键可在设置中修改。",
+    "翻译设置新增网络代理，可跟随系统、手动配置 HTTP 代理或直接连接。",
+    "改进 OpenAI 兼容接口的输出参数适配，减少因达到输出上限而缺失的字幕。",
+    "修复安装路径含中文时离线翻译失败的问题。",
+    "修复了更多已知问题。"
   ],
   "en": [
-    "The overlay, settings, and setup wizard share a dark theme. Resize the classic and compact overlays, or find the cinema controls at the top right.",
-    "Switch audio sources from the overlay, scan to view live subtitles on your phone, or hold Ctrl+Alt+H to review recent subtitles.",
-    "This update requires a full download for the new launcher. In-app updates keep your settings and downloaded models.",
-    "Fixed known issues."
+    "Refined the colors, layout and controls across the main window, settings and mobile subtitle page for a more consistent experience.",
+    "Switch audio sources from the top left of the overlay, or translate audio from a selected app only.",
+    "Scan the QR code to view live subtitles on your phone. Hold Ctrl+Alt+H to review recent subtitles, or change the shortcut in Settings.",
+    "Translation settings now let you use the system proxy, set an HTTP proxy manually or connect directly.",
+    "Improved output parameter compatibility with OpenAI-compatible services to reduce missing subtitles when responses reach the output limit.",
+    "Fixed an offline translation failure when the installation path contains Chinese characters.",
+    "Fixed more known issues."
   ]
 }
