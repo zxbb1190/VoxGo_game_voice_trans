@@ -23,7 +23,8 @@ HOME_PATHS = {'zh-CN': '/', 'en': '/en/', 'ja': '/ja/', 'ko': '/ko/', 'ru': '/ru
 AUTONYMS = {'zh-CN': '简体中文', 'en': 'English', 'ja': '日本語', 'ko': '한국어', 'ru': 'Русский'}
 GENERATED = ('ja', 'ko', 'ru')
 SHARED_TEXT = {'VoxGo', 'GitHub', 'Discord', 'KOOK', 'API', 'ASR', 'Whisper', 'WHISPER ASR',
-               'VoxGo Lite', 'Full', 'Full-CUDA / GPU', 'Beta'}
+               'VoxGo Lite', 'Full', 'Full-CUDA / GPU', 'Beta', 'Full-CUDA', 'Lite', 'Windows',
+               'Ctrl', 'Alt', 'H', 'M', 'GPLv3', 'douyaj33@gmail.com', '© VoxGo'}
 EXAMPLE_CLASSES = {'original', 'translated', 'phone-card', 'story-example', 'scene-transcript',
                    'scene-subtitle', 'experience-overlay', 'hero-languages', 'site-language-switcher'}
 VOID_TAGS = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'}
@@ -89,7 +90,8 @@ class LocalizedPage(HTMLParser):
         attributes = dict(attrs)
         in_skip = self.skipped() or 'site-language-switcher' in attributes.get('class', '').split()
         if not in_skip:
-            for key in ('alt', 'title', 'aria-label'):
+            for key in ('alt', 'title', 'aria-label', 'data-open', 'data-close', 'data-play',
+                        'data-pause', 'data-replay', 'data-resume', 'data-retry', 'data-voice'):
                 if attributes.get(key):
                     attributes[key] = translate(attributes[key], self.locale, self.messages)
         if attributes == dict(attrs):
@@ -130,12 +132,38 @@ def language_menu(locale, metadata):
     links = ''.join(f'<a href="{path}" lang="{code}" hreflang="{code}"'
                     + (' aria-current="page"' if code == locale else '')
                     + f'>{AUTONYMS[code]}</a>' for code, path in HOME_PATHS.items())
-    return ('<details class="site-language-switcher"><summary aria-label="' + html.escape(metadata['language_label'])
-            + '"><span aria-hidden="true">◎</span> ' + AUTONYMS[locale]
-            + '</summary><div class="site-language-menu">' + links + '</div></details>')
+    return ('<details class="site-language-switcher" id="locales"><summary aria-label="'
+            + html.escape(metadata['language_label']) + '">'
+            + '<svg class="icon globe" aria-hidden="true"><use href="#globe"/></svg> ' + AUTONYMS[locale]
+            + ' <svg class="icon down" aria-hidden="true"><use href="#down"/></svg>'
+            + '</summary><div class="menu">' + links + '</div></details>')
 
 
-def configure_page(source, locale, metadata):
+def demo_lines(locale, messages):
+    """Keep the recorded English source and render the translation before JS runs."""
+    rows = (
+        (0, 'We need to reach the tower before dark.', '天黑前，我们得赶到那座塔。'),
+        (3.1, 'Do you see that light in the distance?', '你看到远处那道光了吗？'),
+        (6.1, 'Stay close. I know a shortcut.', '跟紧我，我知道一条近路。'),
+    )
+    target = locale if locale in GENERATED else 'zh-CN'
+    parts = []
+    for start, original, chinese in rows:
+        text = chinese if target == 'zh-CN' else translate(original, locale, messages)
+        hidden = ' hidden' if start else ''
+        parts.append(f'<div data-start="{start}"{hidden}><strong lang="{target}">{html.escape(text)}</strong>'
+                     f'<span lang="en">{html.escape(original)}</span></div>')
+    return ''.join(parts)
+
+
+def replace_block(source, pattern, replacement):
+    result, count = re.subn(pattern, lambda _: replacement, source, flags=re.S)
+    if count != 1:
+        raise ValueError(f'Expected exactly one homepage block ({count}): {pattern}')
+    return result
+
+
+def configure_page(source, locale, metadata, messages):
     source = re.sub(r'<html lang="[^"]+">', f'<html lang="{locale}">', source, count=1)
     for pattern, replacement in (
         (r'<title>.*?</title>', '<title>' + html.escape(metadata['title']) + '</title>'),
@@ -159,18 +187,42 @@ def configure_page(source, locale, metadata):
     for code, item in load_metadata().items():
         if code != locale:
             social += f'  <meta property="og:locale:alternate" content="{item["og_locale"]}" />\n'
-    social += '  <meta name="twitter:card" content="summary" />\n'
+    image = f'{SITE}/assets/home/share-{locale}.jpg'
+    source = replace_block(source, r'<meta property="og:image"[^>]+>', f'<meta property="og:image" content="{image}" />')
+    alt = html.escape(metadata['image_alt'], quote=True)
+    social += '  <meta property="og:site_name" content="VoxGo" />\n'
+    social += '  <meta property="og:image:width" content="1200" />\n  <meta property="og:image:height" content="630" />\n'
+    social += f'  <meta property="og:image:alt" content="{alt}" />\n'
+    social += '  <meta name="twitter:card" content="summary_large_image" />\n'
     social += '  <meta name="twitter:title" content="' + html.escape(metadata['title'], quote=True) + '" />\n'
     social += '  <meta name="twitter:description" content="' + html.escape(metadata['description'], quote=True) + '" />\n'
-    social += '  <meta name="twitter:image" content="https://voxgo.cn/assets/logo.png" />\n  <!-- SITE_I18N_SEO_END -->'
+    social += f'  <meta name="twitter:image" content="{image}" />\n  <meta name="twitter:image:alt" content="{alt}" />\n'
+    structured = {
+        '@context': 'https://schema.org', '@type': 'SoftwareApplication', 'name': 'VoxGo',
+        'url': SITE + HOME_PATHS[locale], 'description': metadata['description'],
+        'image': image, 'operatingSystem': 'Windows', 'applicationCategory': 'UtilitiesApplication',
+        'inLanguage': list(HOME_PATHS), 'isAccessibleForFree': True,
+        'license': 'https://github.com/zxbb1190/VoxGo_game_voice_trans/blob/main/LICENSE',
+        'offers': {'@type': 'Offer', 'price': '0', 'priceCurrency': 'USD', 'url': SITE + HOME_PATHS[locale] + '#download'},
+    }
+    data = json.dumps(structured, ensure_ascii=False).replace('<', r'\u003c')
+    social += f'  <script type="application/ld+json">{data}</script>\n  <!-- SITE_I18N_SEO_END -->'
     source = re.sub(r'(<meta property="og:image"[^>]+>)', lambda m: m[0] + social, source, count=1)
-    source = re.sub(r'\n[ \t]*<details class="site-language-switcher">.*?</details>', '', source, flags=re.S)
-    # Remove the old single-language link; the new menu sits outside nav overflow.
-    source = re.sub(r'<a\s+href="(?:/|/en/)"\s*>(?:中文|English)</a>', '', source)
-    marker = '</div>\n    </div>\n  </nav>'
-    if marker not in source:
-        raise ValueError('Navigation insertion point missing')
-    source = source.replace(marker, '</div>\n      ' + language_menu(locale, metadata) + '\n    </div>\n  </nav>', 1)
+    source = replace_block(source, r'<details class="site-language-switcher"[^>]*>.*?</details>',
+                           language_menu(locale, metadata))
+    source = replace_block(source, r'<!-- CUES -->.*?<!-- END CUES -->',
+                           '<!-- CUES -->' + demo_lines(locale, messages) + '<!-- END CUES -->')
+    source = replace_block(source, r'<b class="demo-target">.*?</b>',
+                           '<b class="demo-target">' + html.escape(metadata['demo_target']) + '</b>')
+    if locale in GENERATED:
+        # Only English <-> Chinese can use the offline translator.
+        source = replace_block(source, r'<span class="demo-mode">.*?</span>',
+                               '<span class="demo-mode">' + html.escape(translate('Online', locale, messages)) + '</span>')
+    if locale == 'ja':
+        source = source.replace('<span>.</span><br>', '<span>、</span><br>').replace(
+            '<span>.</span></span></h1>', '<span>。</span></span></h1>')
+    if locale == 'ko':
+        source = source.replace('<span>.</span><br>', '<span>,</span><br>')
     return source
 
 
@@ -183,11 +235,11 @@ def build_pages(root=ROOT):
     pages = {}
     for locale in ('zh-CN', 'en'):
         rel = 'docs/index.html' if locale == 'zh-CN' else 'docs/en/index.html'
-        pages[rel] = configure_page((root / rel).read_text('utf-8-sig'), locale, metadata[locale])
+        pages[rel] = configure_page((root / rel).read_text('utf-8-sig'), locale, metadata[locale], messages)
     for locale in GENERATED:
         parser = LocalizedPage(locale, messages)
         parser.feed(pages['docs/en/index.html'])
-        content = configure_page(''.join(parser.parts), locale, metadata[locale])
+        content = configure_page(''.join(parser.parts), locale, metadata[locale], messages)
         pages[f'docs/{locale}/index.html'] = content.replace('<!doctype html>', '<!doctype html>\n<!-- Generated by scripts/build_localized_website.py; edit the English page and website_locales catalogs. -->', 1)
     return pages
 

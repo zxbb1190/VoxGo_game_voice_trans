@@ -125,14 +125,63 @@ class WebsiteLocalizationTests(unittest.TestCase):
                     website.load_messages(path)
 
     def test_illustrative_subtitle_pairs_and_localized_image_alts_are_preserved(self):
-        for locale in website.GENERATED:
-            source = (ROOT / f'docs/{locale}/index.html').read_text('utf-8')
-            self.assertIn('He is one shot behind the box.', source)
-            self.assertIn('他在箱子后面，大残。', source)
+        alts = set()
+        for locale, path in website.HOME_PATHS.items():
+            page = ROOT / 'docs' / path.lstrip('/') / 'index.html'
+            source = page.read_text('utf-8')
+            tags = Tags(source)
+            target = locale if locale in website.GENERATED else 'zh-CN'
+            self.assertEqual(len(tags.select('strong', lang=target)), 3)
+            self.assertIn('We need to reach the tower before dark.', source)
+            self.assertEqual('天黑前，我们得赶到那座塔。' in source, target == 'zh-CN')
+            if locale in website.GENERATED:
+                online = website.translate('Online', locale, website.load_messages())
+                self.assertIn(f'<span class="demo-mode">{online}</span>', source)
             self.assertNotIn('alt="VoxGo Logo"', source)
             self.assertNotIn("Your game shouldn't stop at a language barrier.", source)
             self.assertIn('397760e037f20a1dcf00fef3c18818bb', source)
-            self.assertIn('/assets/js/scroll-story.js', source)
+            self.assertIn('/assets/js/home.js', source)
+            self.assertEqual(len(tags.select('audio', src='/assets/home/scene.mp3')), 1)
+            images = [img for img in tags.select('img') if img.get('src', '').startswith('screens/')]
+            self.assertEqual(len(images), 3)
+            for image in images:
+                self.assertTrue(image['alt'])
+                self.assertTrue((page.parent / image['src']).is_file())
+                alts.add(image['alt'])
+        self.assertEqual(len(alts), 15)
+
+    def test_homepages_are_indexable_and_share_cards_match_static_content(self):
+        for locale, path in website.HOME_PATHS.items():
+            source = (ROOT / 'docs' / path.lstrip('/') / 'index.html').read_text('utf-8')
+            tags = Tags(source)
+            metadata = website.load_metadata()[locale]
+            self.assertEqual(len(tags.select('h1')), 1)
+            self.assertEqual(len(tags.select('title')), 1)
+            for item in tags.select('meta'):
+                if item.get('name', '').lower() in {'robots', 'googlebot', 'bingbot', 'baiduspider'}:
+                    self.assertNotRegex(item['content'].lower(), r'\b(?:none|noindex|nofollow|nosnippet)\b')
+            self.assertEqual(len(tags.select('meta', name='robots')), 1)
+            self.assertEqual(len(tags.select('meta', name='description')), 1)
+            self.assertEqual(len(tags.select('link', rel='alternate')), 6)
+            self.assertEqual(tags.select('meta', name='keywords')[0]['content'], metadata['keywords'])
+            self.assertEqual(tags.select('meta', property='og:title')[0]['content'], metadata['title'])
+            self.assertEqual(tags.select('meta', name='twitter:title')[0]['content'], metadata['title'])
+            self.assertEqual(tags.select('meta', name='twitter:card')[0]['content'], 'summary_large_image')
+            image = f'/assets/home/share-{locale}.jpg'
+            self.assertTrue((ROOT / 'docs' / image.lstrip('/')).is_file())
+            self.assertEqual(tags.select('meta', property='og:image')[0]['content'], website.SITE + image)
+            self.assertEqual(tags.select('meta', name='twitter:image')[0]['content'], website.SITE + image)
+            structured = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', source, re.S)[1])
+            self.assertEqual(structured['url'], website.SITE + path)
+            self.assertEqual(structured['description'], metadata['description'])
+            self.assertEqual(structured['image'], website.SITE + image)
+            ids = [attrs['id'] for _, attrs in tags.tags if 'id' in attrs]
+            self.assertEqual(len(ids), len(set(ids)))
+            for fragment in ('story', 'app-audio', 'languages', 'modes', 'cinema', 'patch-notes',
+                             'download', 'steps', 'community', 'faq', 'safety'):
+                self.assertIn(fragment, ids)
+            self.assertEqual(source.count(changelog.HOME_START), 1)
+            self.assertEqual(source.count(changelog.HOME_END), 1)
 
     def test_sitemap_and_changelog_generator_keep_all_five_homepages(self):
         with tempfile.TemporaryDirectory() as tmp:

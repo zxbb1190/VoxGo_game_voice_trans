@@ -99,7 +99,9 @@
 
 ### 五语言官网与SEO维护
 
-官网首页为中文`/`、英文`/en/`、日文`/ja/`、韩文`/ko/`、俄文`/ru/`。中英文首页手工维护，日/韩/俄静态HTML由英文首页及`scripts/website_locales/messages.json`生成；各语言标题、description、精简keywords和分享卡片信息来自`metadata.json`。不要单独编辑生成的三个HTML文件。原始字幕示例仍保留英中原文，历史详细更新日志和待发布说明仍为中英文，并在新语言入口标注。
+官网首页为中文`/`、英文`/en/`、日文`/ja/`、韩文`/ko/`、俄文`/ru/`。中英文首页手工维护，日/韩/俄静态 HTML 由英文首页及 `scripts/website_locales/messages.json` 生成。各语言标题、description、keywords 和分享图说明来自 `metadata.json`。请勿单独编辑生成的三个 HTML 文件。历史详细更新日志和待发布说明仍为中英文。
+
+首页的英文合成对白配有预设译文，中文和英文页面演示英译中，日、韩、俄页面演示英语译为当地语言的在线模式。字幕时间和原文见 `scripts/build_localized_website.py` 中的 `demo_lines`。界面截图放在各语言首页相邻的 `screens/home-*.png`，手机截图共用英中示例。改动首屏文案时同步检查 `docs/assets/home/share-<语言>.jpg`（1200 × 630）。发布脚本仍通过 `hero-version`、镜像链接和版本标签、`CHANGELOG_HOME_START/END` 更新下载区和最近更新。
 
 ```powershell
 # 仅本地生成/校验，不请求翻译服务，也不部署。

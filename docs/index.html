@@ -4,8 +4,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="把队友语音和游戏对白翻译成实时字幕。电影字幕大字显示译文，下方保留小字原文，也可切换经典浮窗。VoxGo 支持五语言20个在线翻译方向，日/韩/俄为Beta；Whisper本地识别，OPUS离线翻译仅限英中。" />
-  <meta name="keywords" content="VoxGo, 游戏语音翻译, 实时游戏字幕, 多语言翻译, 日语游戏字幕, 韩语语音翻译, 俄语语音翻译, Discord字幕, Whisper, 英中离线翻译" />
+  <meta name="description" content="VoxGo 在 Windows 上将游戏对白、队友语音和 Discord 语音实时翻译成双语字幕，支持电影字幕、经典浮窗和手机同步。Whisper 本地识别，英中可离线互译。在线支持中、英、日、韩、俄 20 个方向，日、韩、俄为 Beta。" />
+  <meta name="keywords" content="VoxGo, 游戏语音翻译, 实时游戏字幕, 游戏实时翻译, 双语字幕, 队友语音翻译, Discord字幕, 日语游戏字幕, 韩语语音翻译, 俄语语音翻译, Whisper, 英中离线翻译" />
   <link rel="canonical" href="https://voxgo.cn/" />
   <link rel="alternate" hreflang="zh-CN" href="https://voxgo.cn/" />
   <link rel="alternate" hreflang="en" href="https://voxgo.cn/en/" />
@@ -14,911 +14,208 @@
   <link rel="alternate" hreflang="ru" href="https://voxgo.cn/ru/" />
   <link rel="alternate" hreflang="x-default" href="https://voxgo.cn/" />
 
-  <meta property="og:title" content="VoxGo — 多语言游戏语音翻译与实时字幕" />
-  <meta property="og:description" content="把队友语音和游戏对白翻译成实时字幕。电影字幕大字显示译文，下方保留小字原文，也可切换经典浮窗。VoxGo 支持五语言20个在线翻译方向，日/韩/俄为Beta；Whisper本地识别，OPUS离线翻译仅限英中。" />
+  <meta property="og:title" content="VoxGo 游戏语音翻译与实时双语字幕｜Windows 版" />
+  <meta property="og:description" content="VoxGo 在 Windows 上将游戏对白、队友语音和 Discord 语音实时翻译成双语字幕，支持电影字幕、经典浮窗和手机同步。Whisper 本地识别，英中可离线互译。在线支持中、英、日、韩、俄 20 个方向，日、韩、俄为 Beta。" />
   <meta property="og:url" content="https://voxgo.cn/" />
   <meta property="og:type" content="website" />
-  <meta property="og:image" content="https://voxgo.cn/assets/logo.png" />
+  <meta property="og:image" content="https://voxgo.cn/assets/home/share-zh-CN.jpg" />
   <!-- SITE_I18N_SEO_START -->
   <meta property="og:locale" content="zh_CN" />
   <meta property="og:locale:alternate" content="en_US" />
   <meta property="og:locale:alternate" content="ja_JP" />
   <meta property="og:locale:alternate" content="ko_KR" />
   <meta property="og:locale:alternate" content="ru_RU" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="VoxGo — 多语言游戏语音翻译与实时字幕" />
-  <meta name="twitter:description" content="把队友语音和游戏对白翻译成实时字幕。电影字幕大字显示译文，下方保留小字原文，也可切换经典浮窗。VoxGo 支持五语言20个在线翻译方向，日/韩/俄为Beta；Whisper本地识别，OPUS离线翻译仅限英中。" />
-  <meta name="twitter:image" content="https://voxgo.cn/assets/logo.png" />
+  <meta property="og:site_name" content="VoxGo" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="VoxGo 游戏语音翻译示例，山谷中的探险者和英中双语字幕" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="VoxGo 游戏语音翻译与实时双语字幕｜Windows 版" />
+  <meta name="twitter:description" content="VoxGo 在 Windows 上将游戏对白、队友语音和 Discord 语音实时翻译成双语字幕，支持电影字幕、经典浮窗和手机同步。Whisper 本地识别，英中可离线互译。在线支持中、英、日、韩、俄 20 个方向，日、韩、俄为 Beta。" />
+  <meta name="twitter:image" content="https://voxgo.cn/assets/home/share-zh-CN.jpg" />
+  <meta name="twitter:image:alt" content="VoxGo 游戏语音翻译示例，山谷中的探险者和英中双语字幕" />
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "VoxGo", "url": "https://voxgo.cn/", "description": "VoxGo 在 Windows 上将游戏对白、队友语音和 Discord 语音实时翻译成双语字幕，支持电影字幕、经典浮窗和手机同步。Whisper 本地识别，英中可离线互译。在线支持中、英、日、韩、俄 20 个方向，日、韩、俄为 Beta。", "image": "https://voxgo.cn/assets/home/share-zh-CN.jpg", "operatingSystem": "Windows", "applicationCategory": "UtilitiesApplication", "inLanguage": ["zh-CN", "en", "ja", "ko", "ru"], "isAccessibleForFree": true, "license": "https://github.com/zxbb1190/VoxGo_game_voice_trans/blob/main/LICENSE", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD", "url": "https://voxgo.cn/#download"}}</script>
   <!-- SITE_I18N_SEO_END -->
-  <title>VoxGo — 多语言游戏语音翻译与实时字幕</title>
+  <title>VoxGo 游戏语音翻译与实时双语字幕｜Windows 版</title>
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png" />
   <link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48x48.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
-    <script>
+  <script>
 var _hmt = _hmt || [];
 (function() {
   var hm = document.createElement("script");
+  hm.async = true;
   hm.src = "https://hm.baidu.com/hm.js?397760e037f20a1dcf00fef3c18818bb";
-  var s = document.getElementsByTagName("script")[0]; 
+  var s = document.getElementsByTagName("script")[0];
   s.parentNode.insertBefore(hm, s);
 })();
 </script>
-  <style>
-    :root {
-      --bg: #070b10;
-      --panel: rgba(17, 24, 39, .72);
-      --line: rgba(148, 163, 184, .2);
-      --text: #e5edf7;
-      --muted: #94a3b8;
-      --green: #22c55e;
-      --cyan: #38bdf8;
-      --blue: #60a5fa;
-      --pink: #ec4899;
-      color-scheme: dark
-    }
-
-    * {
-      box-sizing: border-box
-    }
-
-    html {
-      scroll-behavior: smooth
-    }
-
-    body {
-      margin: 0;
-      min-height: 100vh;
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-      color: var(--text);
-      background: radial-gradient(circle at top left, rgba(34, 197, 94, .12), transparent 34rem), radial-gradient(circle at 80% 8%, rgba(56, 189, 248, .14), transparent 30rem), radial-gradient(circle at 48% 20%, rgba(236, 72, 153, .13), transparent 28rem), var(--bg);
-      overflow-x: hidden
-    }
-
-    body:before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      opacity: .23;
-      background-image: linear-gradient(rgba(148, 163, 184, .08) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, .08) 1px, transparent 1px);
-      background-size: 56px 56px;
-      mask-image: linear-gradient(to bottom, black, transparent 86%)
-    }
-
-    a {
-      color: inherit;
-      text-decoration: none
-    }
-
-    .container {
-      width: min(1120px, calc(100% - 40px));
-      margin: 0 auto;
-      position: relative
-    }
-
-    .nav {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      backdrop-filter: blur(18px);
-      background: rgba(7, 11, 16, .72);
-      border-bottom: 1px solid rgba(148, 163, 184, .12)
-    }
-
-    .nav-inner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      height: 72px;
-      gap: 16px
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      font-weight: 850;
-      letter-spacing: -.03em
-    }
-
-    .brand-logo {
-      width: 42px;
-      height: 42px;
-      border-radius: 14px;
-      box-shadow: 0 0 30px rgba(56, 189, 248, .22), 0 0 30px rgba(236, 72, 153, .14)
-    }
-
-    .nav-links {
-      display: flex;
-      gap: 18px;
-      color: var(--muted);
-      font-size: 14px
-    }
-
-    .nav-links a:hover {
-      color: var(--text)
-    }
-
-    .hero {
-      display: grid;
-      grid-template-columns: 1.02fr .98fr;
-      gap: 48px;
-      align-items: center;
-      min-height: calc(100vh - 72px);
-      padding: 72px 0 56px
-    }
-
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 12px;
-      border: 1px solid rgba(56, 189, 248, .28);
-      border-radius: 999px;
-      color: #bae6fd;
-      background: rgba(56, 189, 248, .08);
-      font-size: 13px
-    }
-
-    h1 {
-      margin: 22px 0 18px;
-      font-size: clamp(42px, 7vw, 74px);
-      line-height: .98;
-      letter-spacing: -.065em
-    }
-
-    .gradient-text {
-      background: linear-gradient(90deg, #f8fafc, #67e8f9 40%, #ec4899 82%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent
-    }
-
-    .lead {
-      max-width: 680px;
-      color: #b7c4d8;
-      font-size: 19px;
-      line-height: 1.75;
-      margin: 0 0 30px
-    }
-
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      margin: 30px 0 22px
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      min-height: 48px;
-      padding: 0 18px;
-      border-radius: 14px;
-      border: 1px solid rgba(148, 163, 184, .22);
-      color: var(--text);
-      background: rgba(15, 23, 42, .72);
-      box-shadow: 0 14px 34px rgba(0, 0, 0, .2);
-      font-weight: 760;
-      transition: transform .18s ease, border-color .18s ease, background .18s ease
-    }
-
-    .btn:hover {
-      transform: translateY(-2px);
-      border-color: rgba(56, 189, 248, .48);
-      background: rgba(15, 23, 42, .94)
-    }
-
-    .btn-primary {
-      color: #020617;
-      background: linear-gradient(135deg, #38bdf8, #6366f1 48%, #ec4899);
-      border: 0
-    }
-
-    .hero-notes {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      color: var(--muted);
-      font-size: 13px
-    }
-
-    .hero-community { display: inline-block; margin: 0 0 22px; color: #bae6fd; font-size: 14px; font-weight: 700 }
-    .hero-community:hover { text-decoration: underline }
-    #community { scroll-margin-top: 88px }
-    .community-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px }
-    .community-card { display: flex; flex-direction: column; align-items: flex-start; padding: 30px; border: 1px solid rgba(148, 163, 184, .22); border-radius: 22px; background: rgba(15, 23, 42, .68) }
-    .community-card.featured { border-color: rgba(56, 189, 248, .52); background: linear-gradient(145deg, rgba(56, 189, 248, .14), rgba(15, 23, 42, .78)) }
-    .community-card h3 { margin: 0 0 8px; font-size: 28px }
-    .community-card .community-label { color: #bae6fd; font-size: 14px; font-weight: 700 }
-    .community-card p { color: var(--muted); line-height: 1.7; flex: 1 }
-    .community-card .btn { margin-top: 24px }
-    .community-help { margin: 20px 0 0; color: var(--muted); line-height: 1.8; font-size: 14px }
-    .community-help a { color: #bae6fd; text-decoration: underline }
-
-    .pill {
-      padding: 7px 10px;
-      border-radius: 999px;
-      border: 1px solid rgba(148, 163, 184, .16);
-      background: rgba(15, 23, 42, .46)
-    }
-
-    .mock {
-      position: relative;
-      border-radius: 28px;
-      border: 1px solid rgba(148, 163, 184, .18);
-      background: linear-gradient(180deg, rgba(15, 23, 42, .86), rgba(2, 6, 23, .88));
-      box-shadow: 0 30px 80px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .06);
-      overflow: hidden;
-      min-height: 560px
-    }
-
-    .game-screen {
-      position: absolute;
-      inset: 18px;
-      border-radius: 22px;
-      overflow: hidden;
-      background: linear-gradient(135deg, rgba(12, 74, 110, .52), rgba(20, 83, 45, .18), rgba(112, 26, 117, .18)), linear-gradient(160deg, #101827, #050a12);
-      border: 1px solid rgba(148, 163, 184, .12)
-    }
-
-    .game-screen:before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background-image: radial-gradient(circle at 20% 28%, rgba(56, 189, 248, .18), transparent 7rem), radial-gradient(circle at 75% 36%, rgba(236, 72, 153, .20), transparent 8rem), linear-gradient(90deg, transparent 49.7%, rgba(148, 163, 184, .18) 50%, transparent 50.3%), linear-gradient(transparent 49.7%, rgba(148, 163, 184, .14) 50%, transparent 50.3%);
-      background-size: auto, auto, 56px 56px, 56px 56px
-    }
-
-    .hero-logo {
-      position: absolute;
-      top: 64px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: min(260px, 48%);
-      filter: drop-shadow(0 30px 60px rgba(56, 189, 248, .14)) drop-shadow(0 20px 60px rgba(236, 72, 153, .16));
-      opacity: .96
-    }
-
-    .hud {
-      position: absolute;
-      top: 24px;
-      left: 24px;
-      right: 24px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      color: rgba(226, 232, 240, .86);
-      font-size: 12px;
-      letter-spacing: .08em;
-      text-transform: uppercase
-    }
-
-    .radar {
-      width: 94px;
-      height: 94px;
-      border-radius: 50%;
-      border: 1px solid rgba(56, 189, 248, .34);
-      background: rgba(2, 6, 23, .48);
-      position: relative;
-      overflow: hidden
-    }
-
-    .radar:before {
-      content: "";
-      position: absolute;
-      inset: 50% auto auto 50%;
-      width: 1px;
-      height: 46px;
-      background: rgba(56, 189, 248, .75);
-      transform-origin: top center;
-      animation: sweep 3.6s linear infinite
-    }
-
-    .radar:after {
-      content: "";
-      position: absolute;
-      left: 59%;
-      top: 68%;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--pink);
-      box-shadow: 0 0 16px var(--pink)
-    }
-
-    @keyframes sweep {
-      to {
-        transform: rotate(360deg)
-      }
-    }
-
-    .subtitle-panel {
-      position: absolute;
-      left: 34px;
-      right: 34px;
-      bottom: 34px;
-      padding: 14px 16px;
-      border-radius: 18px;
-      border: 1px solid rgba(148, 163, 184, .2);
-      background: rgba(12, 18, 28, .78);
-      backdrop-filter: blur(14px);
-      box-shadow: 0 22px 60px rgba(0, 0, 0, .28)
-    }
-
-    .subtitle-title {
-      display: flex;
-      justify-content: space-between;
-      margin-bottom: 12px;
-      color: #cbd5e1;
-      font-size: 12px
-    }
-
-    .live-dot {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      color: #67e8f9
-    }
-
-    .live-dot:before {
-      content: "";
-      width: 8px;
-      height: 8px;
-      border-radius: 999px;
-      background: var(--cyan);
-      box-shadow: 0 0 0 0 rgba(56, 189, 248, .62);
-      animation: pulse 1.7s infinite
-    }
-
-    @keyframes pulse {
-      70% {
-        box-shadow: 0 0 0 12px rgba(56, 189, 248, 0)
-      }
-
-      100% {
-        box-shadow: 0 0 0 0 rgba(56, 189, 248, 0)
-      }
-    }
-
-    .line {
-      border-radius: 12px;
-      padding: 11px 12px;
-      margin-top: 9px;
-      background: rgba(2, 6, 23, .38);
-      border: 1px solid rgba(148, 163, 184, .12)
-    }
-
-    .line .original {
-      color: #a7b4c8;
-      font-size: 13px;
-      margin-bottom: 5px
-    }
-
-    .line .translated {
-      color: #67e8f9;
-      font-size: 17px;
-      font-weight: 850
-    }
-
-    .phone {
-      position: absolute;
-      right: 22px;
-      top: 170px;
-      width: 148px;
-      padding: 10px;
-      border-radius: 24px;
-      background: rgba(2, 6, 23, .78);
-      border: 1px solid rgba(148, 163, 184, .24);
-      transform: rotate(3deg);
-      box-shadow: 0 24px 70px rgba(0, 0, 0, .38)
-    }
-
-    .phone-screen {
-      min-height: 230px;
-      border-radius: 18px;
-      background: linear-gradient(180deg, rgba(15, 23, 42, .9), rgba(2, 6, 23, .98));
-      padding: 12px;
-      font-size: 11px;
-      color: var(--muted)
-    }
-
-    .phone-card {
-      margin-top: 10px;
-      padding: 9px;
-      border-radius: 12px;
-      background: rgba(56, 189, 248, .08);
-      border-left: 3px solid var(--cyan);
-      color: #e0f2fe
-    }
-
-    section {
-      padding: 78px 0
-    }
-
-    .section-head {
-      max-width: 720px;
-      margin-bottom: 28px
-    }
-
-    h2 {
-      margin: 0 0 14px;
-      font-size: clamp(28px, 4vw, 44px);
-      letter-spacing: -.04em
-    }
-
-    .section-head p {
-      margin: 0;
-      color: var(--muted);
-      line-height: 1.8;
-      font-size: 16px
-    }
-
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px
-    }
-
-    .card {
-      border: 1px solid rgba(148, 163, 184, .16);
-      background: var(--panel);
-      border-radius: 22px;
-      padding: 22px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, .14)
-    }
-
-    .card h3 {
-      margin: 0 0 10px;
-      font-size: 18px
-    }
-
-    .card p {
-      margin: 0;
-      color: var(--muted);
-      line-height: 1.75;
-      font-size: 14px
-    }
-
-    .icon {
-      width: 42px;
-      height: 42px;
-      display: grid;
-      place-items: center;
-      margin-bottom: 18px;
-      border-radius: 14px;
-      background: rgba(56, 189, 248, .12);
-      border: 1px solid rgba(56, 189, 248, .18);
-      color: #bae6fd;
-      font-size: 20px
-    }
-
-    .download {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px
-    }
-
-    .download-card.recommended {
-      border-color: rgba(56, 189, 248, .42);
-      background: linear-gradient(180deg, rgba(56, 189, 248, .12), rgba(15, 23, 42, .72))
-    }
-
-    .tag {
-      display: inline-flex;
-      margin-bottom: 18px;
-      padding: 6px 10px;
-      border-radius: 999px;
-      background: rgba(236, 72, 153, .12);
-      color: #fbcfe8;
-      font-size: 12px;
-      border: 1px solid rgba(236, 72, 153, .2)
-    }
-
-    .price-line {
-      margin: 8px 0 18px;
-      color: var(--muted);
-      font-size: 14px
-    }
-
-    .steps {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 14px;
-      counter-reset: step
-    }
-
-    .step {
-      position: relative;
-      padding-top: 52px;
-      counter-increment: step
-    }
-
-    .step:before {
-      content: counter(step);
-      position: absolute;
-      top: 18px;
-      left: 18px;
-      width: 30px;
-      height: 30px;
-      display: grid;
-      place-items: center;
-      border-radius: 10px;
-      color: #020617;
-      background: linear-gradient(135deg, #38bdf8, #ec4899);
-      font-weight: 900
-    }
-
-    .faq {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px
-    }
-
-    details {
-      border: 1px solid rgba(148, 163, 184, .16);
-      background: rgba(15, 23, 42, .62);
-      border-radius: 18px;
-      padding: 18px 20px
-    }
-
-    summary {
-      cursor: pointer;
-      font-weight: 800;
-      color: #e2e8f0
-    }
-
-    details p {
-      color: var(--muted);
-      line-height: 1.75;
-      margin: 12px 0 0;
-      font-size: 14px
-    }
-
-    .cta {
-      text-align: center;
-      border: 1px solid rgba(56, 189, 248, .22);
-      background: linear-gradient(135deg, rgba(56, 189, 248, .12), rgba(236, 72, 153, .10));
-      border-radius: 30px;
-      padding: 48px 24px;
-      box-shadow: 0 30px 80px rgba(0, 0, 0, .45)
-    }
-
-    .cta p {
-      max-width: 680px;
-      margin: 0 auto 24px;
-      color: var(--muted);
-      line-height: 1.8
-    }
-
-    footer {
-      border-top: 1px solid rgba(148, 163, 184, .12);
-      color: #64748b;
-      padding: 28px 0 40px;
-      font-size: 13px
-    }
-
-    .footer-inner {
-      display: flex;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap
-    }
-
-    .footer-inner a {
-      color: var(--muted)
-    }
-
-    @media (max-width:920px) {
-      .hero {
-        grid-template-columns: 1fr;
-        min-height: auto;
-        padding-top: 52px
-      }
-
-      .mock {
-        min-height: 520px
-      }
-
-      .grid,
-      .steps {
-        grid-template-columns: repeat(2, 1fr)
-      }
-
-      .download,
-      .faq {
-        grid-template-columns: 1fr
-      }
-
-      .nav-links {
-        display: none
-      }
-    }
-
-    @media (max-width:560px) {
-      .container {
-        width: min(100% - 24px, 1120px)
-      }
-
-      .hero {
-        padding-top: 36px
-      }
-
-      .actions .btn {
-        width: 100%
-      }
-
-      .grid,
-      .steps {
-        grid-template-columns: 1fr
-      }
-
-      .community-grid { grid-template-columns: 1fr }
-
-      .mock {
-        min-height: 500px;
-        border-radius: 22px
-      }
-
-      .phone {
-        display: none
-      }
-
-      .hero-logo {
-        width: 62%;
-        top: 78px
-      }
-
-      .subtitle-panel {
-        left: 18px;
-        right: 18px;
-        bottom: 18px
-      }
-
-      section {
-        padding: 56px 0
-      }
-    }
-  </style>
-  <link rel="stylesheet" href="/assets/css/v2.css" />
+  <meta name="theme-color" content="#090f12" />
+  <meta name="robots" content="index,follow,max-image-preview:large" />
+  <link rel="preload" href="/assets/home/valley.webp" as="image" type="image/webp" fetchpriority="high" />
+  <link rel="stylesheet" href="/assets/css/home.css" />
+  <script src="/assets/js/home.js" defer></script>
+  <noscript><style>.control-bg,.pickers,.zoom,.hamburger{display:none}.feature-list p[hidden]{display:block!important}.feature-list .down{display:none}</style></noscript>
 </head>
-
-<body>
-  <nav class="nav">
-    <div class="container nav-inner"><a class="brand" href="#top"><img class="brand-logo" src="./assets/logo.png?v=2"
-          alt="VoxGo Logo" /><span>VoxGo</span></a>
-      <div class="nav-links"><a href="#story">工作原理</a><a href="#languages">语言支持</a><a href="#modes">翻译方式</a><a href="#patch-notes">更新日志</a><a href="#download">下载</a><a href="#steps">使用步骤</a><a href="#community">社区</a><a
-          href="#faq">FAQ</a><a
-          href="https://github.com/zxbb1190/VoxGo_game_voice_trans">GitHub</a></div>
-      <details class="site-language-switcher"><summary aria-label="网站语言"><span aria-hidden="true">◎</span> 简体中文</summary><div class="site-language-menu"><a href="/" lang="zh-CN" hreflang="zh-CN" aria-current="page">简体中文</a><a href="/en/" lang="en" hreflang="en">English</a><a href="/ja/" lang="ja" hreflang="ja">日本語</a><a href="/ko/" lang="ko" hreflang="ko">한국어</a><a href="/ru/" lang="ru" hreflang="ru">Русский</a></div></details>
+<body id="top">
+<svg class="library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><ellipse cx="12" cy="12" rx="4.2" ry="9.25"/><path d="M3 12h18"/></symbol>
+<symbol id="github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .5a11.7 11.7 0 0 0-3.7 22.8c.58.11.8-.25.8-.57v-2.2c-3.25.71-3.94-1.38-3.94-1.38-.53-1.36-1.3-1.72-1.3-1.72-1.06-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.04 1.8 2.74 1.29 3.42.99.1-.76.4-1.28.74-1.58-2.6-.3-5.33-1.3-5.33-5.78 0-1.28.45-2.32 1.2-3.14-.12-.3-.52-1.5.12-3.1 0 0 .99-.31 3.23 1.2a11 11 0 0 1 5.87 0c2.23-1.51 3.22-1.2 3.22-1.2.64 1.6.24 2.8.12 3.1.76.82 1.2 1.86 1.2 3.14 0 4.49-2.74 5.48-5.35 5.77.42.37.8 1.08.8 2.18v3.23c0 .33.2.69.81.57A11.7 11.7 0 0 0 12 .5Z"/></symbol>
+<symbol id="windows" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M2 2h9.25v9.25H2zm10.75 0H22v9.25h-9.25zM2 12.75h9.25V22H2zm10.75 0H22V22h-9.25z"/></symbol>
+<symbol id="wave" viewBox="0 0 26 24"><path stroke-width="2.3" d="M2 10v4m4.4-8v12m4.4-16v20m4.4-14v8m4.4-12v16M24 10v4"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M5 9V5h4m6 0h4v4m0 6v4h-4m-6 0H5v-4"/></symbol>
+<symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+<symbol id="right" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+<symbol id="menu" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M6.8 4.7q0-1.6 1.6-.7l12 7q1.55 1 0 2l-12 7q-1.6.9-1.6-.7Z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14M16 5v14"/></symbol>
+<symbol id="cc" viewBox="0 0 24 24"><rect x="1.7" y="4" width="20.6" height="16" rx="3"/><path d="M10 10a2.5 2.5 0 0 0-4.5 1.5v1a2.5 2.5 0 0 0 4.5 1.5m8.5-4a2.5 2.5 0 0 0-4.5 1.5v1a2.5 2.5 0 0 0 4.5 1.5"/></symbol>
+<symbol id="window" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M6 6.5h.2m2.8 0h.2M6 13h7m-7 3h11"/></symbol>
+<symbol id="phone" viewBox="0 0 24 24"><rect x="5.5" y="1.5" width="13" height="21" rx="2.5"/><path d="M10 19h4"/></symbol>
+<symbol id="history" viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 9.5a9 9 0 1 1 .9 7M12 7v5l3.7 2.5"/></symbol>
+<symbol id="swap" viewBox="0 0 24 24"><path d="M3 8h17l-5-5M21 16H4l5 5"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+<symbol id="get" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></symbol>
+</svg>
+<header>
+  <div class="wrap bar">
+    <a href="#top" class="brand"><img src="/assets/logo-op.png" width="37" height="37" alt="">VoxGo</a>
+    <nav id="nav" aria-label="首页导航">
+      <a href="#story">功能介绍</a><a href="#languages">语言支持</a><a href="#download">下载</a><a href="#faq">常见问题</a><a href="/changelog/">更新日志 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a>
+    </nav>
+    <div class="utility">
+      <a class="github" aria-label="GitHub 项目主页" href="https://github.com/zxbb1190/VoxGo_game_voice_trans"><svg class="icon github" aria-hidden="true"><use href="#github"/></svg><span>GitHub</span></a>
+      <details class="site-language-switcher" id="locales"><summary aria-label="网站语言"><svg class="icon globe" aria-hidden="true"><use href="#globe"/></svg> 简体中文 <svg class="icon down" aria-hidden="true"><use href="#down"/></svg></summary><div class="menu"><a href="/" lang="zh-CN" hreflang="zh-CN" aria-current="page">简体中文</a><a href="/en/" lang="en" hreflang="en">English</a><a href="/ja/" lang="ja" hreflang="ja">日本語</a><a href="/ko/" lang="ko" hreflang="ko">한국어</a><a href="/ru/" lang="ru" hreflang="ru">Русский</a></div></details>
+      <button class="hamburger" aria-label="展开导航" data-open="展开导航" data-close="收起导航" aria-expanded="false" aria-controls="nav"><svg class="icon menu" aria-hidden="true"><use href="#menu"/></svg></button>
     </div>
-  </nav>
-  <main id="top">
-    <div class="container hero">
-      <div class="hero-copy">
-        <div class="hero-kicker"><span class="eyebrow" id="hero-version">VOXGO 0.7.0</span><span class="hero-scope">5 LANGUAGES · 20 ONLINE DIRECTIONS</span></div>
-        <h1 class="hero-brand-title"><span class="brand-line">游戏不该被</span><span class="brand-line">语言挡住。</span></h1>
-        <p class="hero-tagline">让听不懂的声音，<br />变成看得懂的字幕。</p>
-        <p class="lead">只翻译你选中的游戏或应用。看剧情时用电影字幕，和队友开黑时用经典浮窗。</p>
-        <div class="hero-languages" aria-label="支持语言与 Beta 状态"><span>中文</span><span>English</span><span>日本語 <small>Beta</small></span><span>한국어 <small>Beta</small></span><span>Русский <small>Beta</small></span></div>
-        <p class="hero-boundary">五语言20个在线翻译方向 · 日/韩/俄实验性支持 · 英中支持离线翻译</p>
-        <div class="actions"><a class="btn btn-primary"
-            href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-lite.zip">下载 VoxGo Lite</a><a class="btn" href="https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.7.0/VoxGo-v0.7.0-lite.zip">国内镜像下载（Lite v0.7.0）</a></div>
-        <div class="hero-links"><a class="hero-community" href="#cinema">对比两种字幕模式 ↓</a><a class="hero-community" href="https://github.com/zxbb1190/VoxGo_game_voice_trans">GitHub 源码 ↗</a></div>
+  </div>
+</header>
+<main>
+<section id="demo" aria-labelledby="title">
+  <div class="art"></div>
+  <div class="stage wrap">
+    <div class="intro">
+      <h1 id="title"><span class="kicker"><svg class="icon wave" aria-hidden="true"><use href="#wave"/></svg> 游戏语音实时翻译</span>
+        <span class="headline">听懂队友<span>，</span><br>看懂剧情<span>。</span></span></h1>
+      <p>VoxGo 实时翻译游戏对白和 Discord 语音，<br>原文和译文一起显示在游戏画面上。</p>
+      <div class="buttons">
+        <a class="cta" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-lite.zip"><svg class="icon windows" aria-hidden="true"><use href="#windows"/></svg> 下载 VoxGo Lite</a>
+        <a class="mirror" title="国内镜像下载（Lite v0.7.0）" aria-label="国内镜像下载（Lite v0.7.0）" href="https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.7.0/VoxGo-v0.7.0-lite.zip">国内镜像 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a>
       </div>
-      <div class="mock">
-        <div class="game-screen">
-          <div class="hud"><span>VoxGo</span>
-            <div class="radar"></div>
-          </div><img class="hero-logo" src="./assets/logo-op.png?v=2" alt="VoxGo Logo" />
-          <div class="hero-readout" aria-hidden="true"><span>INPUT / WINDOWS AUDIO</span><span>ASR / WHISPER LOCAL <b>ACTIVE</b></span><span>TRANSLATION / API</span></div>
-          <div class="signal-strip" aria-hidden="true"><i style="--bar:18px"></i><i style="--bar:35px"></i><i style="--bar:62px"></i><i style="--bar:24px"></i><i style="--bar:76px"></i><i style="--bar:42px"></i><i style="--bar:55px"></i><i style="--bar:22px"></i><i style="--bar:70px"></i><i style="--bar:37px"></i><i style="--bar:58px"></i><i style="--bar:20px"></i><i style="--bar:45px"></i><i style="--bar:67px"></i><i style="--bar:25px"></i></div>
-          <div class="phone">
-            <div class="phone-screen"><strong style="color:#e2e8f0">手机同步</strong>
-              <div class="phone-card">Push left with me.</div>
-              <div class="phone-card">跟我一起从左边推进。</div>
-            </div>
-          </div>
-          <div class="subtitle-panel">
-            <div class="subtitle-title"><span class="live-dot">实时翻译中</span><span>英语 → 中文</span></div>
-            <div class="line">
-              <div class="original">He is one shot behind the box.</div>
-              <div class="translated">他在箱子后面，大残。</div>
-            </div>
-            <div class="line">
-              <div class="original">Rotate B, don't peek mid.</div>
-              <div class="translated">转 B，别探中路。</div>
-            </div>
-          </div>
-        </div>
+      <div class="meta"><a href="#patch-notes"><span id="hero-version">VOXGO 0.7.0</span></a><i></i>Windows<i></i>免安装<i></i>免费开源</div>
+    </div>
+    <div class="examples" role="group" data-nosnippet aria-label="字幕效果模拟" aria-live="polite" aria-atomic="true">
+      <div class="cinema example" id="movie"><!-- CUES --><div data-start="0"><strong lang="zh-CN">天黑前，我们得赶到那座塔。</strong><span lang="en">We need to reach the tower before dark.</span></div><div data-start="3.1" hidden><strong lang="zh-CN">你看到远处那道光了吗？</strong><span lang="en">Do you see that light in the distance?</span></div><div data-start="6.1" hidden><strong lang="zh-CN">跟紧我，我知道一条近路。</strong><span lang="en">Stay close. I know a shortcut.</span></div><!-- END CUES --></div>
+      <div class="floating example" id="classic" hidden>
+        <div class="toolbar"><svg class="icon wave" aria-hidden="true"><use href="#wave"/></svg> 英语 <svg class="icon swap" aria-hidden="true"><use href="#swap"/></svg> <b class="demo-target">中文</b> <span class="demo-mode">本地</span><i></i><svg class="icon pause" aria-hidden="true"><use href="#pause"/></svg><svg class="icon window" aria-hidden="true"><use href="#window"/></svg><svg class="icon close" aria-hidden="true"><use href="#close"/></svg></div>
+        <div class="lines"></div>
+      </div>
+      <div class="mobile-view example" id="handset" hidden>
+        <div class="toolbar"><svg class="icon wave" aria-hidden="true"><use href="#wave"/></svg> VoxGo <small>手机字幕</small><i></i><span>已连接</span></div>
+        <div class="lines"></div>
       </div>
     </div>
-    <section id="story" class="story">
-      <div class="container story-intro"><span class="section-kicker">SIGNAL PATH / 01—04</span>
-        <h2>你听见的游戏语音，<br />变成你看得懂的游戏字幕。</h2>
-        <p>VoxGo 捕获 Windows 正在播放的声音，本地语音识别，翻译，然后把结果送入浮窗。向下滚动，看完整条信号链。</p>
+  </div>
+  <div class="control-bg">
+  <div class="controls wrap">
+    <div class="playback">
+      <audio preload="metadata" src="/assets/home/scene.mp3"></audio>
+      <button class="play" data-play="试听对白" data-replay="重新试听" data-resume="继续试听" data-retry="重试播放" data-pause="暂停对白" data-voice="合成语音示例"><span class="disc"><svg class="icon play" aria-hidden="true"><use href="#play"/></svg></span><span class="play-label">试听对白</span></button>
+      <div class="track">
+        <svg class="samples" viewBox="0 0 360 44" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <input type="range" step="0.01" min="0" value="0" max="10" aria-label="演示播放进度">
       </div>
-      <div class="container story-shell" data-active="1">
-        <div class="story-visual" aria-hidden="true">
-          <div class="story-topline hud-label"><span>VOXGO / SIGNAL VIEW</span><span>LIVE ●</span></div>
-          <div class="scene scene-1"><span class="scene-number">01</span><h3 class="scene-title">GAME AUDIO</h3><div class="waveform"><i style="--bar:19px"></i><i style="--bar:44px"></i><i style="--bar:73px"></i><i style="--bar:37px"></i><i style="--bar:91px"></i><i style="--bar:58px"></i><i style="--bar:25px"></i><i style="--bar:75px"></i><i style="--bar:46px"></i><i style="--bar:85px"></i><i style="--bar:35px"></i><i style="--bar:58px"></i><i style="--bar:21px"></i></div><span class="scene-caption">GAME / DISCORD / WINDOWS SYSTEM AUDIO</span></div>
-          <div class="scene scene-2"><span class="scene-number">02</span><h3 class="scene-title">WHISPER ASR</h3><div class="scene-transcript">He is one shot behind the box.</div><span class="scene-caption">VOICE → TEXT · RECOGNITION RUNS ON YOUR PC</span></div>
-          <div class="scene scene-3"><span class="scene-number">03</span><h3 class="scene-title">TRANSLATION</h3><div class="scene-transcript">Rotate B, don't peek mid.<br /><strong>转 B，别探中路。</strong></div><div class="scene-pipeline"><span>API</span><span>LOCAL</span></div></div>
-          <div class="scene scene-4"><span class="scene-number">04</span><div class="scene-pipeline"><span>AUDIO</span><span>ASR</span><span>TRANSLATION</span><span>OVERLAY</span></div><div class="scene-subtitle"><small>VOXGO / LIVE SUBTITLE</small>Rotate B, don't peek mid.<strong>转 B，别探中路。</strong></div><span class="scene-caption">THE SUBTITLE STAYS WITH YOUR GAME</span></div>
-          <div class="story-progress"></div>
-        </div>
-        <div class="story-steps">
-          <article class="story-step" id="app-audio" data-scene="1"><span class="story-step-number">STEP 01 / HEAR</span><h3>只翻译指定应用</h3><p>游戏和 Discord 同时开着时，选中游戏，字幕里就只有游戏对白。想看队友说了什么，选 Discord 即可。</p><span class="story-state">音源可选 · 单个应用 / 系统声音</span></article>
-          <article class="story-step" data-scene="2"><span class="story-step-number">STEP 02 / UNDERSTAND</span><h3>WHISPER ASR</h3><p>faster-whisper 在 PC 本地完成语音识别，把队友的话变成文字。Lite 版首次运行会按提示下载识别模型。</p><span class="story-example">He is one shot behind the box.</span><span class="story-state">LOCAL ASR: ACTIVE</span></article>
-          <article class="story-step" data-scene="3"><span class="story-step-number">STEP 03 / TRANSLATE</span><h3>TRANSLATION</h3><p>v0.6.1 可选择20个在线直译方向，或英中本地翻译；浮窗显示当前翻译方式。</p><span class="story-example">Rotate B, don't peek mid. → 转 B，别探中路。</span><span class="story-state">MODE: API / LOCAL</span></article>
-          <article class="story-step" data-scene="4"><span class="story-step-number">STEP 04 / SEE</span><h3>OVERLAY</h3><p>原文与译文进入透明置顶的游戏字幕浮窗。字幕可悬停复制，也可同步到同一局域网内的手机。</p><span class="story-example">LIVE SUBTITLE / 转 B，别探中路。</span><span class="story-state">OUTPUT: LIVE SUBTITLE</span></article>
-        </div>
+      <div class="timer"><span>0:00</span> / 0:10</div>
+    </div>
+    <div class="modes" id="cinema" role="group" aria-label="选择字幕预览方式">
+      <button aria-controls="movie" aria-pressed="true"><svg class="icon cc" aria-hidden="true"><use href="#cc"/></svg>电影字幕</button>
+      <button aria-controls="classic" aria-pressed="false"><svg class="icon window" aria-hidden="true"><use href="#window"/></svg>经典浮窗</button>
+      <button aria-controls="handset" aria-pressed="false"><svg class="icon phone" aria-hidden="true"><use href="#phone"/></svg>手机同步</button>
+    </div>
+  </div>
+  </div>
+</section>
+<section class="wrap block feature" id="story">
+  <div class="picture" role="group" aria-label="VoxGo 客户端截图与游戏场景合成示例">
+    <div id="shot-history" class="shot"><img src="screens/home-history.png" width="540" height="189" loading="lazy" alt="客户端列出最近三句原文和译文"></div>
+    <div id="shot-source" class="shot" hidden><img src="screens/home-menu.png" width="342" height="135" loading="lazy" alt="从客户端音源菜单中选择指定应用"></div>
+    <div id="shot-cinema" class="shot" hidden><img src="screens/home-cinema.png" loading="lazy" alt="电影字幕示例，跟紧我，我们一起过桥。"></div>
+    <div id="shot-phone" class="shot" hidden><img src="/assets/home/phone.png" width="390" height="660" loading="lazy" alt="手机同步显示过桥时的三句对话"></div>
+    <button class="zoom" aria-label="放大客户端截图" title="放大客户端截图"><svg class="icon expand" aria-hidden="true"><use href="#expand"/></svg></button>
+  </div>
+  <div class="feature-choices">
+    <h2>刚才那句，没听清？</h2>
+    <div class="feature-list" role="group" aria-label="浏览客户端功能">
+      <button aria-controls="shot-history" aria-pressed="true"><svg class="icon history" aria-hidden="true"><use href="#history"/></svg><span>按住快捷键，回看最近 8 句</span><svg class="icon down" aria-hidden="true"><use href="#down"/></svg></button>
+      <p>按住 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>H</kbd> 回看最近的双语字幕。后台继续翻译，松手就回到实时画面。</p>
+      <button id="app-audio" aria-controls="shot-source" aria-pressed="false"><svg class="icon wave" aria-hidden="true"><use href="#wave"/></svg><span>只翻译游戏，或只听队友</span><svg class="icon down" aria-hidden="true"><use href="#down"/></svg></button>
+      <p hidden>在 Windows 11 上，点浮窗左上角的音源按钮，选中正在运行的游戏或 Discord，其他应用的声音就不会混进字幕。</p>
+      <button aria-controls="shot-cinema" aria-pressed="false"><svg class="icon cc" aria-hidden="true"><use href="#cc"/></svg><span>看剧情时，切到电影字幕</span><svg class="icon down" aria-hidden="true"><use href="#down"/></svg></button>
+      <p hidden>默认打开经典浮窗。按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> 切到电影字幕，译文在上，原文在下。字幕可以拖动和锁定。</p>
+      <button aria-controls="shot-phone" aria-pressed="false"><svg class="icon phone" aria-hidden="true"><use href="#phone"/></svg><span>扫码把字幕放到手机上</span><svg class="icon down" aria-hidden="true"><use href="#down"/></svg></button>
+      <p hidden>手机和电脑连到同一局域网，扫一下浮窗里的二维码，就可以在手机浏览器里看字幕，给游戏多留点空间。</p>
+    </div>
+  </div>
+</section>
+<section class="band" id="languages">
+  <div class="wrap block languages">
+    <div>
+      <h2>你的游戏说哪种语言？</h2>
+      <p>语音由电脑上的 Whisper 识别。中文、英语、日语、韩语和俄语可以在线互译，共 20 个方向。</p>
+      <p>日语、韩语、俄语为 Beta。多人同时说话或背景音乐较响时，可能漏译或延迟。</p>
+    </div>
+    <div class="pair" id="modes">
+      <div class="pickers">
+        <label>听到的语言<span><select aria-label="听到的语言" id="source"><option value="en" selected>英语</option><option value="zh">中文</option><option value="ja">日语</option><option value="ko">韩语</option><option value="ru">俄语</option></select><svg class="icon down" aria-hidden="true"><use href="#down"/></svg></span></label>
+        <button aria-label="交换语言" title="交换语言" id="swapBtn"><svg class="icon swap" aria-hidden="true"><use href="#swap"/></svg></button>
+        <label>字幕语言<span><select aria-label="字幕语言" id="target"><option value="en">英语</option><option value="zh" selected>中文</option><option value="ja">日语</option><option value="ko">韩语</option><option value="ru">俄语</option></select><svg class="icon down" aria-hidden="true"><use href="#down"/></svg></span></label>
       </div>
-    </section>
-    <section id="languages" class="language-support">
-      <div class="container"><div class="section-head"><span class="section-kicker">v0.6.1 · MULTILINGUAL</span><h2>五种语言，20个在线方向。</h2><p>支持中文、英语、日语（Beta）、韩语（Beta）、俄语（Beta），每种源语言均可与其余四种语言直接互译。</p></div>
-        <div class="language-table-wrap" role="region" aria-label="语言支持" tabindex="0"><table class="language-table"><caption>语言支持 · v0.6.1</caption><thead><tr><th scope="col">语言</th><th scope="col">本地识别</th><th scope="col">在线翻译</th><th scope="col">离线翻译</th></tr></thead><tbody>
-<tr><th scope="row">中文（普通话）</th><td>支持</td><td>与其余四种语言互译</td><td>英语 ↔ 中文</td></tr><tr><th scope="row">英语</th><td>支持</td><td>与其余四种语言互译</td><td>英语 ↔ 中文</td></tr><tr><th scope="row">日语（Beta）</th><td>支持（Beta）</td><td>与其余四种语言互译</td><td>不支持</td></tr><tr><th scope="row">韩语（Beta）</th><td>支持（Beta）</td><td>与其余四种语言互译</td><td>不支持</td></tr><tr><th scope="row">俄语（Beta）</th><td>支持（Beta）</td><td>与其余四种语言互译</td><td>不支持</td></tr>
-        </tbody></table></div><p class="language-boundary">Whisper 在本机完成语音识别。在线翻译将识别文本交给用户配置的 OpenAI 兼容 Provider/模型或 Google Cloud Translation Basic v2，需自备 API Key/服务权限。本地 OPUS 仅支持英中双向，其他18方向需要在线翻译；语种能力与质量取决于所选服务商/模型，不会静默回退或经第三种语言中转。</p><p class="beta-limitations">Beta 语言在短报点、噪声、音乐和多人重叠下可能漏词、错译或延迟。我们将持续改进识别准确率、性能和字幕稳定性。</p>
+      <div aria-live="polite" class="availability">
+        <div id="offline"><h3>支持离线和在线翻译</h3><p>下载识别和翻译模型后，英中双向翻译无需联网或 API Key。在线翻译需自备服务密钥。</p></div>
+        <div id="online" hidden><h3>支持在线翻译 · Beta</h3><p>这个方向需自备在线翻译服务和密钥。识别出的文字会发送给所选服务商。</p></div>
       </div>
-    </section>
-    <section id="modes" class="mode-section">
-      <div class="container"><div class="section-head"><span class="section-kicker">TRANSLATION ENGINE</span><h2>选择翻译方式，不改变信号路径。</h2><p>本地识别始终在 PC 上运行；翻译可以使用在线服务，也可以选择本地模型。</p></div>
-        <div class="mode-grid"><div class="mode"><span class="mode-label">01 / API MODE</span><h3>接入已有翻译服务</h3><p>v0.6.1 通过 OpenAI 兼容接口或 Google Cloud Translation Basic v2 接通20个在线方向。需自备 API Key，语种能力取决于服务商和模型。</p><ul><li>配置灵活</li><li>可测试翻译接口</li><li>适合在线使用</li></ul></div><div class="mode"><span class="mode-label">02 / LOCAL MODE</span><h3>无 API Key 翻译</h3><p>本地 OPUS 仅支持英语 ↔ 中文。准备模型后可断网翻译，无需 API Key；其他18方向需明确选择并配置在线服务。</p><ul><li>无须配置 API Key</li><li>模型按需下载</li><li>识别与翻译可在本机完成</li></ul></div></div>
-      </div>
-    </section>
-    <section class="experience" id="cinema">
-      <div class="container experience-stage">
-        <div><h2>电影字幕</h2><p>译文在上，原文以小字排在下方。点击浮窗工具栏的模式按钮，或按 Ctrl+Alt+M 即可切换。默认使用经典浮窗。</p><p>字幕位置可拖动、锁定。</p></div>
-        <div class="subtitle-screens">
-          <figure><figcaption>电影字幕 · Windows 实际截图</figcaption><a href="screens/cinema.png"><img src="screens/cinema.png" width="900" height="117" alt="蓝色钥匙这句对白的中文译文，下方为小字号英文原文" loading="lazy" /></a></figure>
-          <figure><figcaption>经典浮窗 · Windows 实际截图</figcaption><a href="screens/classic.png"><img src="screens/classic.png" width="500" height="200" alt="同一句对白在经典浮窗中的显示效果，顶部保留工具栏" loading="lazy" /></a></figure>
-        </div>
-      </div>
-    </section>
-    <section id="patch-notes" class="patch-notes"><div class="container"><div class="section-head"><span class="section-kicker">LATEST UPDATE / PATCH NOTES</span><h2>更新日志</h2><p>每一次改进，都能在这里追溯到 GitHub Release。</p></div>
-      <!-- CHANGELOG_HOME_START -->
+    </div>
+  </div>
+</section>
+<section class="wrap block" id="download">
+  <div class="section-top"><h2>下载 Windows 版</h2><a href="/changelog/" class="link">全部更新日志 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></div>
+  <div class="edition"><h3>Lite <em>推荐</em></h3><p><span>首次使用选这个。</span> 按向导下载需要的语音识别模型。</p>
+    <div class="buttons"><a class="cta" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-lite.zip"><svg class="icon get" aria-hidden="true"><use href="#get"/></svg> 下载 Lite</a><a class="mirror" title="国内镜像下载（Lite v0.7.0）" aria-label="国内镜像下载（Lite v0.7.0）" href="https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.7.0/VoxGo-v0.7.0-lite.zip">国内镜像 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></div>
+  </div>
+  <div class="edition"><h3>Full</h3><p>已包含 Whisper 通用识别模型，减少首次启动等待。</p><a class="link" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-full.zip">下载 Full <svg class="icon get" aria-hidden="true"><use href="#get"/></svg></a></div>
+  <div class="edition"><h3>Full-CUDA</h3><p>包含通用识别模型和 CUDA 运行库，适合 NVIDIA 显卡用户。</p><a class="link" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-full-cuda.zip">下载 Full-CUDA <svg class="icon get" aria-hidden="true"><use href="#get"/></svg></a></div>
+  <p class="after">如需英中离线翻译，请在设置中另行下载翻译模型。<a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/latest">全部文件与校验信息 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></p>
+  <details id="patch-notes">
+    <summary>最近更新 <svg class="icon down" aria-hidden="true"><use href="#down"/></svg></summary>
+    <!-- CHANGELOG_HOME_START -->
       <div class="patch-board"><div class="patch-version" aria-hidden="true">0.7.0</div><div class="patch-content"><span class="patch-date">2026-12-10 / LATEST RELEASE</span><h3><a href="/changelog/v0.7.0/">VoxGo 0.7.0</a></h3><ul><li>优化主界面、设置和手机字幕页的配色、布局与交互，让各个界面的操作体验更统一。</li><li>可从浮窗左上角快速切换音源，也可选择只翻译指定应用的声音。</li><li>扫码即可在手机上看实时字幕。按住 Ctrl+Alt+H 可回看最近的字幕，快捷键可在设置中修改。</li><li>翻译设置新增网络代理，可跟随系统、手动配置 HTTP 代理或直接连接。</li><li>改进 OpenAI 兼容接口的输出参数适配，减少因达到输出上限而缺失的字幕。</li></ul></div></div><div class="patch-history"><a href="/changelog/v0.6.2/">VoxGo 0.6.2</a><time datetime="2026-12-03">2026-12-03</time></div><div class="patch-history"><a href="/changelog/v0.6.1/">VoxGo 0.6.1</a><time datetime="2026-11-18">2026-11-18</time></div>
       <!-- CHANGELOG_HOME_END -->
-      <a class="patch-more" href="/changelog/">查看完整更新日志 →</a>
-    </div></section>
-    <section id="download">
-      <div class="container">
-        <div class="section-head">
-          <span class="section-kicker">DOWNLOAD / WINDOWS</span><h2>先从 Lite 开始。</h2>
-          <p>适合大多数玩家。首次运行按向导测试翻译和系统声音，并下载所需的语音识别模型。</p>
-        </div>
-        <div class="download">
-          <div class="download-primary"><div><span class="tag">RECOMMENDED / VoxGo v0.7.0</span><h3>VoxGo Lite</h3><p>下载包更小，适合第一次体验。支持本地 Whisper 识别、API 或本地翻译，以及游戏字幕浮窗。</p></div><div class="download-actions"><a class="btn btn-primary" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-lite.zip">下载 Lite 版</a><a class="btn" href="https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.7.0/VoxGo-v0.7.0-lite.zip">国内镜像下载（Lite v0.7.0）</a></div></div>
-          <div class="download-secondary"><div class="download-option"><div><h3>Full</h3><p>内置 Whisper small/base 通用模型，减少首次下载等待。</p></div><a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-full.zip">下载 Full ↗</a></div><div class="download-option"><div><h3>Full-CUDA / GPU</h3><p>内置通用模型和 CUDA DLL，适合 NVIDIA GPU 用户。</p></div><a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.0/VoxGo-v0.7.0-full-cuda.zip">下载 GPU ↗</a></div></div>
-        </div>
-        <p class="download-latest">想查看全部附件和校验信息？<a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/latest">查看 Latest Release</a></p>
-      </div>
-    </section>
-    <section id="steps">
-      <div class="container">
-        <div class="section-head">
-          <h2>五步完成玩家首次闭环</h2>
-          <p>先确认接口和音频能跑，再进入游戏。遇到问题时，用内置反馈模板把诊断信息一次带全。</p>
-        </div>
-        <div class="steps">
-          <div class="card step">
-            <h3>下载并解压</h3>
-            <p>下载 Lite、Full 或 Full-CUDA 包，解压后运行 VoxGo.exe。</p>
-          </div>
-          <div class="card step">
-            <h3>测试 API Key</h3>
-            <p>首次向导里选择翻译服务，填写 API Key、模型名和地址，然后点击测试，确认接口真实可用。</p>
-          </div>
-          <div class="card step">
-            <h3>选择字幕音源</h3>
-            <p>默认使用系统声音。Windows 11 用户可在「设置 → 语音」中选择「只翻译指定应用」。播放一段对白即可查看音量变化。</p>
-          </div>
-          <div class="card step">
-            <h3>进入游戏测试</h3>
-            <p>播放游戏、Discord 或视频语音，浮窗会显示原文和翻译结果。</p>
-          </div>
-          <div class="card step">
-            <h3>反馈诊断信息</h3>
-            <p>如果卡住，开启调试模式并点击提交反馈，复制包含设备、服务商、延迟和日志路径的模板。</p>
-          </div>
-        </div>
-      </div>
-    </section>
-    <section id="community">
-      <div class="container">
-        <div class="section-head">
-          <h2>加入 VoxGo 社区</h2>
-          <p>交流使用体验、反馈问题、获取版本更新，也欢迎一起讨论游戏语音翻译和 VoxGo 的后续方向。</p>
-        </div>
-        <div class="community-grid">
-          <article class="community-card featured"><span class="community-index">01 / ZH</span><h3>KOOK</h3><span class="community-label">中文社区 · 推荐</span><p>公告、使用交流与功能建议。</p><a class="btn" href="https://kook.vip/hr0hMS" target="_blank" rel="noopener noreferrer" data-community="kook">加入 KOOK ↗</a></article>
-          <article class="community-card"><span class="community-index">02 / GLOBAL</span><h3>Discord</h3><span class="community-label">International</span><p>Announcements and community discussion.</p><a class="btn" href="https://discord.gg/mtnFmUJJ4y" target="_blank" rel="noopener noreferrer" data-community="discord">Join Discord ↗</a></article>
-          <article class="community-card"><span class="community-index">03 / BUG</span><h3>Issues</h3><span class="community-label">可复现技术问题</span><p>附上版本、设备与复现步骤。</p><a class="btn" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/issues/new">提交 Issue ↗</a></article>
-          <article class="community-card"><span class="community-index">04 / SOURCE</span><h3>GitHub</h3><span class="community-label">开源项目</span><p>查看源码、贡献与发行版。</p><a class="btn" href="https://github.com/zxbb1190/VoxGo_game_voice_trans">查看源码 ↗</a></article>
-        </div>
-        <p class="community-help">一般交流、使用问题和功能建议欢迎到社区讨论；可复现的 Bug 或代码问题请提交到 <a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/issues/new">GitHub Issues</a>。</p>
-      </div>
-    </section>
-    <section id="faq">
-      <div class="container">
-        <div class="section-head">
-          <h2>常见问题</h2>
-          <p>把用户最担心的问题先说清楚，可以减少误解，也方便你收集更高质量的测试反馈。</p>
-        </div>
-        <div class="faq">
-          <details><summary>Beta 语言的准确率和延迟有什么限制？</summary><p>识别可能漏词或丢失句尾，翻译可能改变实体、数字和否定。噪声、音乐与多人重叠会增加风险；延迟取决于 CPU、切段、网络和服务商。Beta 表示仍在优化；不承诺准确率百分比、固定延迟或游戏 FPS。</p></details>
-          <details open>
-            <summary>VoxGo 能实时翻译外国队友语音吗？</summary>
-            <p>VoxGo 捕获游戏或 Discord 的系统声音。v0.6.1 支持五语言识别与20个在线方向，日/韩/俄标为 Beta。</p>
-          </details>
-          <details>
-            <summary>支持本地翻译模式吗？</summary>
-            <p>支持英中双向。准备本地 OPUS 模型后无需 API Key，可断网运行。日/韩/俄相关方向需要在线翻译。</p>
-          </details>
-          <details open>
-            <summary>它会录我的麦克风吗？</summary>
-            <p>默认目标是捕获 Windows 系统声音输出，不是麦克风。设置里应优先选择 [系统声音] / Loopback 设备；普通麦克风通常录不到游戏声音。</p>
-          </details>
-          <details>
-            <summary>会不会注入游戏进程？</summary>
-            <p>不会。它是独立桌面程序，通过系统声音设备采集音频，并用透明置顶窗口显示字幕，不修改游戏客户端。</p>
-          </details>
-          <details>
-            <summary>为什么没有字幕？</summary>
-            <p>通常是音频设备没选对，或者游戏 / 微信 / Discord 声音走了另一个输出设备。先在向导或设置里测试音频，看音量条是否跳动，再确认 Windows 音量混合器里的输出设备和工具里选择的 Loopback
-              设备一致。</p>
-          </details>
-          <details>
-            <summary>为什么识别不准？</summary>
-            <p>真人语音比视频更难识别，尤其是短句、口音、噪声、背景音乐和压缩音频。英文竞技游戏优先试“极速/游戏性能 + 纯英文环境”；如果语音经常中英混杂，请关闭纯英文环境。</p>
-          </details>
-          <details>
-            <summary>支持哪些语言？</summary>
-            <p>v0.6.1 支持中文（普通话）、英语、日语（Beta）、韩语（Beta）、俄语（Beta）与20个在线方向，具体范围见上方语言支持表。</p>
-          </details>
-          <details>
-            <summary>Lite、Full 和 Full-CUDA 有什么区别？</summary>
-            <p>Lite 不带模型也不带 CUDA DLL，体积最小；Full 带 Whisper small/base 通用模型但不带 CUDA DLL；Full-CUDA 同时带通用模型和 CUDA DLL，给 NVIDIA 用户单独下载。英文专用模型只在开启纯英文环境后按需下载。</p>
-          </details>
-          <details>
-            <summary>支持哪些游戏？</summary>
-            <p>只要游戏语音能从当前扬声器、耳机、HDMI、USB 声卡或虚拟声卡正常播放，并且系统能暴露对应 Loopback 设备，就可以尝试。未逐个实测的游戏不应标记为已兼容。</p>
-          </details>
-        </div>
-      </div>
-    </section>
-    <section>
-      <div class="container">
-        <div class="cta">
-          <h2>报告可复现的技术问题</h2>
-          <p>遇到可复现的 Bug，可通过设置里的提交反馈模板附上版本、音频设备、翻译服务、最近延迟和日志路径；使用交流和功能建议欢迎到社区讨论。</p>
-          <div class="actions" style="justify-content:center"><a class="btn btn-primary"
-              href="https://github.com/zxbb1190/VoxGo_game_voice_trans/issues/new">提交 GitHub Issue</a><a class="btn" href="#community">加入社区</a></div>
-        </div>
-      </div>
-    </section>
-  </main>
-  <footer>
-    <div class="container footer-inner"><span>© <span id="year"></span> VoxGo. Open-source community
-        edition.</span><span><a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/blob/main/LICENSE">GPLv3
-          License</a> · <a href="/changelog/">更新日志</a> · <a href="https://kook.vip/hr0hMS" target="_blank" rel="noopener noreferrer" data-community="kook">KOOK</a> · <a href="https://discord.gg/mtnFmUJJ4y" target="_blank" rel="noopener noreferrer" data-community="discord">Discord</a> · <a href="https://github.com/zxbb1190/VoxGo_game_voice_trans">GitHub</a> · <a
-          href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/latest">Releases</a> · <a href="mailto:douyaj33@gmail.com">联系邮箱：douyaj33@gmail.com</a></span></div>
-  </footer>
-  <script>
-    document.getElementById('year').textContent = new Date().getFullYear();
-    document.querySelectorAll('a[data-community]').forEach(function (link) {
-      link.addEventListener('click', function () {
-        _hmt.push(['_trackEvent', 'community', 'click', link.dataset.community]);
-      });
-    });
-  </script>
-  <script src="/assets/js/scroll-story.js" defer></script>
-
-
-</body>
-
-</html>
+  </details>
+</section>
+<section class="wrap block faq" id="faq">
+ <div><h2>常见问题</h2><a class="link" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/blob/main/docs/guide.md">查看完整使用指南 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></div>
+ <div class="questions">
+ <details id="steps"><summary>下载后，怎样看到第一句字幕？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>解压压缩包，打开 VoxGo.exe。按向导选择翻译方式，准备好模型并测试翻译。在向导里选中耳机、扬声器或指定应用，再播放一段对白，确认音量条在动。完成向导后，在浮窗选择原文和译文语言，播放下一句。</p></details>
+ <details><summary>必须有 API Key 吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>英中双向可选本地离线翻译。准备好识别模型和 OPUS 翻译模型后，无需联网或密钥。在线翻译需要自行配置 OpenAI 兼容接口或 Google Cloud Translation Basic v2，服务商可能会收费。</p></details>
+ <details><summary>游戏有声音，为什么看不到字幕？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>先在「设置 → 帮助与反馈 → 自动检测」测试音频，确认游戏输出和 VoxGo 选中的是同一个设备。独占全屏有时会遮挡浮窗，可以试试无边框窗口，或在手机上看字幕。</p></details>
+ <details><summary>能只翻译 Discord 队友的语音吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>可以。在 Windows 11 上先打开 Discord 并加入语音频道，再从 VoxGo 浮窗左上角的音源菜单选中 Discord。想翻译游戏剧情时，切回游戏进程。选择系统声音则会采集同一设备上的其他声音。</p></details>
+ <details><summary>为什么实时字幕有时会延迟或漏词？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>VoxGo 先在本机用 Whisper 识别语音，再翻译文字。电脑性能、语音停顿、网络和翻译服务都会影响延迟。短报点、口音和多人同时说话时可能漏词或误译。可在「帮助与反馈」中查看各阶段耗时。</p></details>
+ <details id="safety"><summary>会采集我的麦克风或上传语音吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>默认采集电脑正在播放的声音。语音在电脑上识别，在线翻译会把识别出的文字发给你配置的服务商。基础使用统计始终开启，详细统计可关闭，两者均不上传语音、字幕或 API Key。</p></details>
+ <details><summary>支持我玩的游戏吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>能从 Windows 播放设备或指定应用采集到的语音都可以尝试。VoxGo 是独立桌面程序，通过置顶浮窗显示字幕，不向游戏进程注入代码。不同游戏的全屏方式和音频路由会影响使用效果。</p></details>
+ </div>
+</section>
+</main>
+<footer id="community">
+  <div class="wrap">
+    <div class="footer-row">
+    <a class="brand" href="#top"><img src="/assets/logo-op.png" width="37" height="37" alt="">VoxGo</a>
+    <div class="links"><a data-community="kook" href="https://kook.vip/hr0hMS">KOOK <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a><a data-community="discord" href="https://discord.gg/mtnFmUJJ4y">Discord <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a><a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/issues/new">反馈问题 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a><a href="https://github.com/zxbb1190/VoxGo_game_voice_trans">GitHub <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></div>
+    </div>
+    <div class="fine"><span>© VoxGo　<a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/blob/main/LICENSE">GPLv3</a></span><span>首屏使用合成语音与预设译文，游戏场景为原创示意图。</span><a href="mailto:douyaj33@gmail.com">douyaj33@gmail.com</a></div>
+  </div>
+</footer>
+<dialog aria-label="客户端截图"><div class="dialog-title"><span>客户端截图</span><button aria-label="关闭截图"><svg class="icon close" aria-hidden="true"><use href="#close"/></svg></button></div><img alt=""></dialog>
+</body></html>

@@ -1,37 +1,47 @@
 {
   "zh-CN": {
-    "title": "VoxGo — 多语言游戏语音翻译与实时字幕",
-    "description": "把队友语音和游戏对白翻译成实时字幕。电影字幕大字显示译文，下方保留小字原文，也可切换经典浮窗。VoxGo 支持五语言20个在线翻译方向，日/韩/俄为Beta；Whisper本地识别，OPUS离线翻译仅限英中。",
-    "keywords": "VoxGo, 游戏语音翻译, 实时游戏字幕, 多语言翻译, 日语游戏字幕, 韩语语音翻译, 俄语语音翻译, Discord字幕, Whisper, 英中离线翻译",
+    "title": "VoxGo 游戏语音翻译与实时双语字幕｜Windows 版",
+    "description": "VoxGo 在 Windows 上将游戏对白、队友语音和 Discord 语音实时翻译成双语字幕，支持电影字幕、经典浮窗和手机同步。Whisper 本地识别，英中可离线互译。在线支持中、英、日、韩、俄 20 个方向，日、韩、俄为 Beta。",
+    "keywords": "VoxGo, 游戏语音翻译, 实时游戏字幕, 游戏实时翻译, 双语字幕, 队友语音翻译, Discord字幕, 日语游戏字幕, 韩语语音翻译, 俄语语音翻译, Whisper, 英中离线翻译",
     "language_label": "网站语言",
-    "og_locale": "zh_CN"
+    "og_locale": "zh_CN",
+    "image_alt": "VoxGo 游戏语音翻译示例，山谷中的探险者和英中双语字幕",
+    "demo_target": "中文"
   },
   "en": {
-    "title": "VoxGo — Live Game Subtitles & Voice Translation",
-    "description": "Translate game dialogue and squad chat live. Cinema subtitles show the translation above a smaller original line. Five languages, 20 online directions; Japanese, Korean and Russian are Beta. Offline translation: English–Chinese.",
-    "keywords": "VoxGo, game voice translator, live game subtitles, multilingual speech translation, Japanese game dialogue, Korean voice translation, Russian voice translation, Discord subtitles, Whisper, offline English Chinese translation",
+    "title": "VoxGo — Game Voice Translator & Live Subtitles for Windows",
+    "description": "Translate game dialogue and Discord voice chat into live subtitles on Windows. Offline English ↔ Chinese. Japanese, Korean and Russian are in Beta online.",
+    "keywords": "VoxGo, game voice translator, live game subtitles, real-time voice translation, Discord subtitles, bilingual subtitles, Japanese game dialogue, Korean voice chat, Russian voice chat, Whisper, offline English Chinese translation",
     "language_label": "Website language",
-    "og_locale": "en_US"
+    "og_locale": "en_US",
+    "image_alt": "VoxGo game voice translation with English and Chinese subtitles over a mountain valley",
+    "demo_target": "Chinese"
   },
   "ja": {
-    "title": "VoxGo — ゲーム音声翻訳とリアルタイム字幕",
-    "description": "ゲームの会話をリアルタイムで翻訳。映画字幕では訳文を大きく、その下に原文を小さく表示します。VoxGoは5言語・20方向のオンライン翻訳に対応。日本語・韓国語・ロシア語はBeta、オフライン翻訳は英語と中国語のみ。",
-    "keywords": "VoxGo, ゲーム音声翻訳, リアルタイム字幕, 多言語翻訳, ゲーム会話翻訳, ボイスチャット翻訳, Discord字幕, Whisper, 英中オフライン翻訳",
+    "title": "VoxGo｜ゲーム音声翻訳とリアルタイム字幕 Windows 版",
+    "description": "ゲームのセリフや Discord のボイスチャットを翻訳し、原文と訳文を画面に表示。音声認識は PC 上で処理します。オンライン翻訳は5言語・20方向に対応。日本語・韓国語・ロシア語は Beta 版です。英語と中国語はオフラインでも相互翻訳できます。",
+    "keywords": "VoxGo, ゲーム音声翻訳, リアルタイム字幕, ゲーム翻訳, ボイスチャット翻訳, Discord字幕, 二言語字幕, 英語ゲームの日本語字幕, Whisper, 英中オフライン翻訳",
     "language_label": "サイトの言語",
-    "og_locale": "ja_JP"
+    "og_locale": "ja_JP",
+    "image_alt": "山あいのゲーム画面に英語のセリフと日本語訳を表示した VoxGo の使用例",
+    "demo_target": "日本語"
   },
   "ko": {
-    "title": "VoxGo — 게임 음성 번역과 실시간 자막",
-    "description": "게임 대사와 팀 대화를 실시간으로 번역하세요. 영화 자막은 번역문을 크게, 그 아래 원문을 작게 표시합니다. VoxGo는 5개 언어와 20개 방향의 온라인 번역을 지원합니다. 일본어·한국어·러시아어는 Beta이며, 오프라인 번역은 영어↔중국어만 지원합니다.",
-    "keywords": "VoxGo, 게임 음성 번역, 실시간 게임 자막, 다국어 번역, 게임 대사 번역, 음성 채팅 번역, Discord 자막, Whisper, 영어 중국어 오프라인 번역",
+    "title": "VoxGo | Windows 게임 음성 번역과 실시간 자막",
+    "description": "게임 대사와 Discord 음성 채팅을 실시간으로 번역해 원문과 함께 표시합니다. 5개 언어로 20개 방향의 온라인 번역을 지원합니다. 한국어·일본어·러시아어는 Beta이며 영어와 중국어는 오프라인에서도 서로 번역할 수 있습니다.",
+    "keywords": "VoxGo, 게임 음성 번역, 실시간 게임 자막, 게임 대사 번역, 음성 채팅 번역, Discord 자막, 디스코드 번역, 이중 자막, Whisper, 영어 중국어 오프라인 번역",
     "language_label": "웹사이트 언어",
-    "og_locale": "ko_KR"
+    "og_locale": "ko_KR",
+    "image_alt": "산과 계곡이 보이는 게임 화면에 영어 대사와 한국어 자막을 표시한 VoxGo 예시",
+    "demo_target": "한국어"
   },
   "ru": {
-    "title": "VoxGo — Перевод речи в играх и живые субтитры",
-    "description": "Перевод игровых диалогов и голосового чата в реальном времени. В кинорежиме перевод появляется над оригиналом. 5 языков, 20 направлений онлайн-перевода. Японский, корейский и русский — Beta. Офлайн: английский↔китайский.",
-    "keywords": "VoxGo, перевод речи в играх, субтитры в реальном времени, многоязычный перевод, перевод игровых диалогов, голосовой чат, субтитры Discord, Whisper, офлайн перевод английский китайский",
+    "title": "VoxGo — перевод голоса в играх и субтитры для Windows",
+    "description": "Переводите диалоги в играх и голосовой чат Discord в реальном времени. Русский, японский и корейский в режиме Beta. Английский ↔ китайский доступны офлайн.",
+    "keywords": "VoxGo, перевод речи в играх, субтитры в реальном времени, перевод игровых диалогов, перевод голосового чата, субтитры Discord, двойные субтитры, перевод игр на русский, Whisper, офлайн-перевод с английского на китайский",
     "language_label": "Язык сайта",
-    "og_locale": "ru_RU"
+    "og_locale": "ru_RU",
+    "image_alt": "VoxGo показывает английскую реплику и перевод на русский поверх игрового пейзажа",
+    "demo_target": "Русский"
   }
 }
