@@ -150,7 +150,10 @@ em{font-size:13px;background:#77f1cc16;color:var(--mint);padding:4px 9px;font-we
 .questions summary{width:100%;justify-content:space-between;gap:16px;font-size:18px;font-weight:550;line-height:1.6;padding:21px 0}
 .questions details:first-child summary{padding-top:9px}
 .questions .icon{color:var(--muted);transition:transform .3s}
-.questions details[open] .icon{transform:rotate(45deg);color:var(--mint)}
+.questions details[open] .plus{transform:rotate(45deg);color:var(--mint)}
+.questions p a,.questions p a .icon,.after a[href*="/guide/"]{color:var(--mint)}
+.questions p a+a{margin-inline-start:10px}
+.questions p a:hover,.after a[href*="/guide/"]:hover{text-decoration:underline}
 .questions p{padding:0 40px 24px 0;font-size:15px}
 footer{background:#070c0e;border-top:1px solid var(--line);padding-block:50px 32px}
 .footer-row,.fine{display:flex;justify-content:space-between;gap:15px}
@@ -354,6 +357,9 @@ html:not(:lang(zh-CN)) .after a{margin-left:0}
 .patch-content h3{margin-top:6px;color:var(--fg)}
 .patch-content ul{padding-left:1.35em;line-height:1.9}
 .patch-history{border-top:1px solid var(--line);padding:10px 0;display:flex;justify-content:space-between;align-items:center}
+@media(min-width:1181px) and (max-width:1350px){
+ html:lang(ru) nav{gap:20px;margin-left:0}
+}
 @media(max-width:1180px){
  html:not(:lang(zh-CN)) nav{gap:19px}
  html:not(:lang(zh-CN)) .utility{gap:15px}

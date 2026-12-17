@@ -148,6 +148,7 @@ def home_block(releases: list[dict], language: str = "zh") -> str:
 def write_sitemap(releases: list[dict]) -> None:
     build_date = date.today().isoformat()
     urls = [(f"{SITE}{path}", build_date) for path in HOME_PATHS.values()]
+    urls.extend((f"{SITE}{path}guide/", build_date) for path in HOME_PATHS.values())
     urls.append((f"{SITE}/changelog/", build_date))
     urls.extend((f"{SITE}/changelog/{r['tag_name']}/", r["published_at"][:10]) for r in releases)
     entries = "".join(f"  <url><loc>{esc(url)}</loc><lastmod>{date}</lastmod></url>\n" for url, date in urls)

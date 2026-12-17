@@ -1,0 +1,961 @@
+{
+  "guide": {
+    "zh-CN": "使用教程",
+    "en": "User guide",
+    "ja": "使い方",
+    "ko": "사용 가이드",
+    "ru": "Инструкция"
+  },
+  "api": {
+    "zh-CN": "API 配置",
+    "en": "API setup",
+    "ja": "API 設定",
+    "ko": "API 설정",
+    "ru": "Настройка API"
+  },
+  "local": {
+    "zh-CN": "离线翻译",
+    "en": "Offline translation",
+    "ja": "オフライン翻訳",
+    "ko": "오프라인 번역",
+    "ru": "Офлайн-перевод"
+  },
+  "audio": {
+    "zh-CN": "音源与字幕",
+    "en": "Audio and subtitles",
+    "ja": "音源と字幕",
+    "ko": "오디오와 자막",
+    "ru": "Звук и субтитры"
+  },
+  "mobile": {
+    "zh-CN": "手机字幕",
+    "en": "Subtitles on your phone",
+    "ja": "スマホで字幕を見る",
+    "ko": "휴대폰 자막",
+    "ru": "Субтитры на телефоне"
+  },
+  "sfTitle": {
+    "zh-CN": "在线翻译与 API 配置",
+    "en": "Online translation and API setup",
+    "ja": "オンライン翻訳と API 設定",
+    "ko": "온라인 번역 및 API 설정",
+    "ru": "Онлайн-перевод и настройка API"
+  },
+  "keyTitle": {
+    "zh-CN": "创建 API Key",
+    "en": "Create an API key",
+    "ja": "API キーを作成",
+    "ko": "API 키 만들기",
+    "ru": "Создайте ключ API"
+  },
+  "keyLink": {
+    "zh-CN": "前往硅基流动注册或登录（推荐链接）",
+    "en": "Sign up or sign in to SiliconFlow (referral link)",
+    "ja": "SiliconFlow に登録・ログイン（紹介リンク）",
+    "ko": "SiliconFlow 가입 또는 로그인(추천 링크)",
+    "ru": "Регистрация или вход в SiliconFlow (реферальная ссылка)"
+  },
+  "keyBody": {
+    "zh-CN": "注册或登录硅基流动中国站。进入「API 密钥」页，点击「新建 API 密钥」，按提示创建后复制密钥。",
+    "en": "Sign in to SiliconFlow’s China site. On the API Keys page, select Create API Key and copy the key.",
+    "ja": "SiliconFlow 中国版にログインし、API キーのページでキーを新規作成してコピーします。",
+    "ko": "SiliconFlow 중국 사이트에 로그인하세요. API 키 페이지에서 새 키를 만들고 복사하세요.",
+    "ru": "Войдите на китайский сайт SiliconFlow. На странице ключей API создайте новый ключ и скопируйте его."
+  },
+  "fillTitle": {
+    "zh-CN": "在 VoxGo 中填入密钥",
+    "en": "Enter the key in VoxGo",
+    "ja": "VoxGo にキーを入力",
+    "ko": "VoxGo에 키 입력하기",
+    "ru": "Введите ключ в VoxGo"
+  },
+  "fillBody": {
+    "zh-CN": "首次使用时，在向导里点「使用我的翻译 API」。已进入浮窗的用户，点右上角的齿轮，再选「翻译」。将翻译服务设为「OpenAI 兼容」，在「API Key」中粘贴密钥，核对下面两项默认值。",
+    "en": "In the setup wizard or under Settings → Translation on the overlay, select OpenAI-compatible and paste your key into API Key. Keep the two defaults below.",
+    "ja": "初回設定ウィザード、またはフローティングウィンドウの歯車から「翻訳」を開きます。「OpenAI 互換」を選び、API キーを貼り付けます。次の 2 項目は初期値のまま使えます。",
+    "ko": "초기 설정 마법사 또는 오버레이의 설정 → 번역에서 OpenAI 호환을 선택하고 API 키를 붙여 넣으세요. 아래 두 항목은 기본값을 그대로 사용하세요.",
+    "ru": "В мастере первого запуска или в разделе «Настройки → Перевод» выберите сервис, совместимый с OpenAI, и вставьте ключ в поле API Key. Оставьте два значения по умолчанию."
+  },
+  "model": {
+    "zh-CN": "模型名",
+    "en": "Model",
+    "ja": "モデル名",
+    "ko": "모델명",
+    "ru": "Модель"
+  },
+  "endpoint": {
+    "zh-CN": "兼容地址",
+    "en": "Compatible endpoint",
+    "ja": "互換エンドポイント",
+    "ko": "호환 주소",
+    "ru": "Адрес API"
+  },
+  "copy": {
+    "zh-CN": "复制",
+    "en": "Copy",
+    "ja": "コピー",
+    "ko": "복사",
+    "ru": "Копировать"
+  },
+  "copyModel": {
+    "zh-CN": "复制模型名",
+    "en": "Copy model name",
+    "ja": "モデル名をコピー",
+    "ko": "모델명 복사",
+    "ru": "Копировать имя модели"
+  },
+  "copyEndpoint": {
+    "zh-CN": "复制兼容地址",
+    "en": "Copy endpoint",
+    "ja": "エンドポイントをコピー",
+    "ko": "주소 복사",
+    "ru": "Копировать адрес"
+  },
+  "copied": {
+    "zh-CN": "已复制",
+    "en": "Copied",
+    "ja": "コピーしました",
+    "ko": "복사됨",
+    "ru": "Скопировано"
+  },
+  "select": {
+    "zh-CN": "已选中，请手动复制",
+    "en": "Text selected. Copy it manually.",
+    "ja": "選択したテキストを手動でコピーしてください。",
+    "ko": "선택된 텍스트를 직접 복사하세요.",
+    "ru": "Текст выделен. Скопируйте его вручную."
+  },
+  "testTitle": {
+    "zh-CN": "测试翻译",
+    "en": "Test the translation",
+    "ja": "翻訳をテスト",
+    "ko": "번역 테스트",
+    "ru": "Проверьте перевод"
+  },
+  "testBody": {
+    "zh-CN": "在向导中点击「测试 API Key」，或在设置中点击「测试翻译」。看到测试译文，说明服务可用。首次设置请点「下一步」选择音源。",
+    "en": "Click Test API Key in the wizard or Test Translation in Settings. Once a translation appears, play some dialogue in your game.",
+    "ja": "ウィザードの「API キーをテスト」または設定の「翻訳をテスト」を押します。訳文が表示されたらゲームの音声を再生します。",
+    "ko": "마법사에서 API 키 테스트를 누르거나 설정에서 번역 테스트를 누르세요. 번역 결과가 나오면 게임 대사를 재생하세요.",
+    "ru": "В мастере нажмите «Проверить ключ API», а в настройках — «Проверить перевод». Когда появится перевод, включите диалог в игре."
+  },
+  "testLink": {
+    "zh-CN": "测试失败怎么办？",
+    "en": "Trouble with the test?",
+    "ja": "テストに失敗したら",
+    "ko": "테스트가 실패하나요?",
+    "ru": "Если проверка не прошла"
+  },
+  "privacy": {
+    "zh-CN": "密钥只填在客户端里，请勿分享。可用模型和费用以服务商为准。",
+    "en": "Keep your key private and enter it only in the app. Check model availability and pricing with your provider.",
+    "ja": "キーはアプリにのみ入力し、共有しないでください。対応モデルと料金は提供元でご確認ください。",
+    "ko": "키는 앱에만 입력하고 공유하지 마세요. 사용 가능한 모델과 요금은 서비스 제공업체에서 확인하세요.",
+    "ru": "Не передавайте ключ другим людям. Вводите его только в приложении. Доступные модели и тарифы уточняйте у поставщика."
+  },
+  "otherTitle": {
+    "zh-CN": "使用其他服务商的官方接口",
+    "en": "Connect directly to another provider",
+    "ja": "他社の公式 API を使う",
+    "ko": "다른 제공업체 공식 API 사용",
+    "ru": "Подключение к другим сервисам"
+  },
+  "compatBody": {
+    "zh-CN": "在「设置 → 翻译」选择「OpenAI 兼容」。点击厂商名称前往官方平台，从账号可用的模型中选择支持 Chat Completions 的模型，复制完整模型名。回到 VoxGo，填入该平台的密钥、模型名和下方对应的兼容地址，再点「测试翻译」。",
+    "en": "Select OpenAI-compatible under Settings → Translation. Open the provider’s site below and choose a Chat Completions model available to your account. In VoxGo, enter that provider’s key, the exact model ID and the matching endpoint below, then test translation.",
+    "ja": "「設定 → 翻訳」で OpenAI 互換を選びます。下の提供元名をクリックし、ご自身のアカウントで使える Chat Completions 対応モデルを選んでください。VoxGo にその提供元のキー、正確なモデル ID、下記の対応 URL を入力して翻訳をテストします。",
+    "ko": "설정 → 번역에서 OpenAI 호환을 선택하세요. 아래 업체 이름을 눌러 내 계정으로 사용할 수 있는 Chat Completions 지원 모델을 고르세요. VoxGo에 해당 업체의 키와 정확한 모델 ID, 아래 호환 주소를 입력하고 번역을 테스트하세요.",
+    "ru": "В настройках перевода выберите совместимый с OpenAI сервис. Нажмите название провайдера и выберите доступную вашему аккаунту модель с поддержкой Chat Completions. Введите в VoxGo ключ этого сервиса, точный идентификатор модели и соответствующий адрес из списка. Проверьте перевод."
+  },
+  "google": {
+    "zh-CN": "Google Cloud Translation",
+    "en": "Google Cloud Translation",
+    "ja": "Google Cloud Translation",
+    "ko": "Google Cloud Translation",
+    "ru": "Google Cloud Translation"
+  },
+  "googleBody": {
+    "zh-CN": "在 Google Cloud 项目中启用 Cloud Translation API，创建 API Key。VoxGo 选择 Google Cloud Translation，只需填密钥，模型名和兼容地址会自动禁用。",
+    "en": "Enable the Cloud Translation API in your Google Cloud project and create an API key. Select Google Cloud Translation in VoxGo. Only the key is needed. Model and endpoint are disabled.",
+    "ja": "Google Cloud プロジェクトで Cloud Translation API を有効にして API キーを作成します。VoxGo で Google Cloud Translation を選ぶと、キーだけで使用できます。モデル名と接続先は入力不要です。",
+    "ko": "Google Cloud 프로젝트에서 Cloud Translation API를 사용 설정하고 API 키를 만드세요. VoxGo에서 Google Cloud Translation을 선택하면 키만 입력하면 됩니다. 모델명과 주소는 비활성화됩니다.",
+    "ru": "Включите Cloud Translation API в проекте Google Cloud и создайте ключ API. В VoxGo выберите Google Cloud Translation и введите только ключ. Поля модели и адреса отключатся."
+  },
+  "googleLink": {
+    "zh-CN": "查看 Google 官方设置步骤",
+    "en": "Google setup instructions",
+    "ja": "Google の設定手順",
+    "ko": "Google 설정 안내",
+    "ru": "Инструкция Google"
+  },
+  "localTitle": {
+    "zh-CN": "英中双向翻译，无需 API Key",
+    "en": "Translate between English and Chinese offline",
+    "ja": "英語と中国語をオフラインで翻訳する",
+    "ko": "영어와 중국어 간 오프라인 번역",
+    "ru": "Офлайн-перевод между английским и китайским"
+  },
+  "audioTitle": {
+    "zh-CN": "让游戏对白显示成字幕",
+    "en": "See your first game subtitles",
+    "ja": "ゲームの音声を字幕にする",
+    "ko": "게임 대사를 자막으로 보기",
+    "ru": "Как вывести субтитры в игре"
+  },
+  "phoneTitle": {
+    "zh-CN": "把实时字幕同步到手机",
+    "en": "Follow live subtitles on your phone",
+    "ja": "リアルタイム字幕をスマホに表示する",
+    "ko": "휴대폰으로 실시간 자막 보기",
+    "ru": "Как смотреть субтитры на телефоне"
+  },
+  "home": {
+    "zh-CN": "返回首页",
+    "en": "Home",
+    "ja": "ホーム",
+    "ko": "홈으로",
+    "ru": "На главную"
+  },
+  "download": {
+    "zh-CN": "前往下载",
+    "en": "Downloads",
+    "ja": "ダウンロード",
+    "ko": "다운로드",
+    "ru": "Скачать"
+  },
+  "toc": {
+    "zh-CN": "教程目录",
+    "en": "Contents",
+    "ja": "目次",
+    "ko": "목차",
+    "ru": "Содержание"
+  },
+  "intro": {
+    "zh-CN": "跟着教程安装 VoxGo，选好翻译方式和音源，让第一句对白变成双语字幕。",
+    "en": "Set up VoxGo on Windows and get your first bilingual subtitles.",
+    "ja": "ダウンロードから最初の二言語字幕が出るまで、Windows で試してみましょう。",
+    "ko": "Windows에서 설치부터 첫 이중 언어 자막까지 따라 해 보세요.",
+    "ru": "Настройте VoxGo в Windows и получите первые субтитры на двух языках."
+  },
+  "install": {
+    "zh-CN": "下载与安装",
+    "en": "Installation",
+    "ja": "ダウンロードと導入",
+    "ko": "다운로드 및 설치",
+    "ru": "Установка"
+  },
+  "installTitle": {
+    "zh-CN": "选择适合你的版本",
+    "en": "Choose your Windows download",
+    "ja": "用途に合うパッケージを選ぶ",
+    "ko": "내게 맞는 버전 고르기",
+    "ru": "Выберите сборку для Windows"
+  },
+  "lite": {
+    "zh-CN": "首次使用推荐。体积最小，启动后按提示下载 Whisper 语音识别模型。",
+    "en": "Start here. The smallest package downloads the Whisper speech model on first use.",
+    "ja": "初めてならこちら。最小構成で、初回に音声認識用の Whisper モデルをダウンロードします。",
+    "ko": "처음이라면 권장합니다. 용량이 가장 작으며 첫 실행 시 Whisper 음성 인식 모델을 받습니다.",
+    "ru": "Для первого знакомства. Самая маленькая сборка скачает модель распознавания речи Whisper при первом запуске."
+  },
+  "full": {
+    "zh-CN": "适合网络不稳定的电脑。已包含 base 和 small 两个通用识别模型，可用 CPU 识别。",
+    "en": "For unreliable connections. Includes the base and small multilingual speech models for CPU use.",
+    "ja": "回線が不安定な場合に。CPU で使える多言語認識モデル base と small を同梱。",
+    "ko": "인터넷이 불안정할 때 적합합니다. CPU용 다국어 인식 모델 base와 small을 포함합니다.",
+    "ru": "Если соединение нестабильно. Включает многоязычные модели base и small для распознавания на ЦП."
+  },
+  "cuda": {
+    "zh-CN": "适合使用 NVIDIA 显卡识别语音的用户。包含 Full 的模型和 CUDA 运行库。单独的 CUDA 运行库包不含主程序。",
+    "en": "For speech recognition on NVIDIA GPUs. Includes the Full models and CUDA libraries. The separate CUDA runtime download has no app.",
+    "ja": "NVIDIA GPU で認識する場合に。Full のモデルと CUDA ランタイムを同梱。ランタイム単体にはアプリ本体がありません。",
+    "ko": "NVIDIA GPU로 인식하려면 선택하세요. Full 모델과 CUDA가 들어 있습니다. 별도 CUDA 런타임에는 앱이 없습니다.",
+    "ru": "Для распознавания на видеокарте NVIDIA. Включает модели Full и библиотеки CUDA. Отдельный архив CUDA не содержит приложение."
+  },
+  "mirror": {
+    "zh-CN": "打不开 GitHub？在官网下载区选择 Lite 旁的「国内镜像」。",
+    "en": "If GitHub is unavailable, use the China mirror next to Lite.",
+    "ja": "GitHub に接続できない場合は Lite の中国ミラーを利用できます。",
+    "ko": "GitHub 접속이 안 되면 Lite 옆의 중국 미러를 이용하세요.",
+    "ru": "Если GitHub недоступен, воспользуйтесь китайским зеркалом рядом с Lite."
+  },
+  "extract": {
+    "zh-CN": "右键点击 ZIP，选择「全部解压」，放到自己有写入权限的文件夹。保留 _internal 等所有文件，进入解压后的文件夹，双击 VoxGo.exe。",
+    "en": "Right-click the ZIP, choose Extract All and pick a folder you can write to. Keep all files, including _internal. Open the extracted folder and double-click VoxGo.exe.",
+    "ja": "ZIP を右クリックし「すべて展開」で書き込み可能なフォルダーに展開します。_internal などを残したまま、その中の VoxGo.exe をダブルクリックします。",
+    "ko": "ZIP을 우클릭하고 ‘모두 추출’로 쓰기 가능한 폴더에 풉니다. _internal 등 모든 파일을 그대로 두고 폴더에서 VoxGo.exe를 두 번 클릭하세요.",
+    "ru": "Щёлкните ZIP правой кнопкой и выберите «Извлечь все». Укажите папку с правом записи. Сохраните все файлы, включая _internal, и дважды щёлкните VoxGo.exe в распакованной папке."
+  },
+  "wizard": {
+    "zh-CN": "首次启动",
+    "en": "First launch",
+    "ja": "初回起動",
+    "ko": "첫 실행",
+    "ru": "Первый запуск"
+  },
+  "wizardTitle": {
+    "zh-CN": "在向导里选择翻译方式",
+    "en": "Choose how to translate",
+    "ja": "翻訳方法を選ぶ",
+    "ko": "번역 방식 선택하기",
+    "ru": "Выберите способ перевода"
+  },
+  "wizardIntro": {
+    "zh-CN": "先选界面语言，再选择下面一种翻译方式。界面语言只影响菜单文字，字幕语言稍后在浮窗里选。",
+    "en": "Pick a language for the menus, then choose one route below. Set subtitle languages later in the overlay.",
+    "ja": "表示言語を決め、次のどちらかを選びます。字幕の言語は後でフローティングウィンドウから変更できます。",
+    "ko": "메뉴 언어를 먼저 고르고 아래 두 방법 중 하나를 선택하세요. 자막 언어는 나중에 플로팅 창에서 정합니다.",
+    "ru": "Выберите язык меню и один из двух вариантов ниже. Языки субтитров вы зададите позже в плавающем окне."
+  },
+  "onlineBtn": {
+    "zh-CN": "使用我的翻译 API",
+    "en": "Use my translation API",
+    "ja": "自分の翻訳 API を使う",
+    "ko": "내 번역 API 사용",
+    "ru": "Использовать свой API перевода"
+  },
+  "onlinePath": {
+    "zh-CN": "需要在线服务的密钥。支持中、英、日、韩、俄语互译，日、韩、俄语为测试版。",
+    "en": "Bring a provider key for Chinese, English, Japanese, Korean and Russian. The last three are in beta.",
+    "ja": "サービスの API キーが必要です。中国語、英語、日本語、韓国語、ロシア語に対応。日韓露はベータ版です。",
+    "ko": "서비스 키가 필요합니다. 중국어, 영어, 일본어, 한국어, 러시아어를 지원합니다. 뒤 세 언어는 베타입니다.",
+    "ru": "Нужен ключ сервиса. Доступны китайский и английский, а также японский, корейский и русский в бета-версии."
+  },
+  "offlineBtn": {
+    "zh-CN": "使用离线翻译",
+    "en": "Use offline translation",
+    "ja": "オフライン翻訳を使う",
+    "ko": "오프라인 번역 사용",
+    "ru": "Использовать офлайн-перевод"
+  },
+  "offlinePath": {
+    "zh-CN": "英语和中文双向翻译，无需密钥。首次需要联网下载模型。",
+    "en": "Choose this for English ↔ Chinese without a key. Connect once to download the models.",
+    "ja": "英語と中国語の間だけならキーは不要です。初回のモデル取得にはインターネットが必要です。",
+    "ko": "영어 ↔ 중국어만 필요할 때 키 없이 사용하세요. 처음 모델을 받을 때만 인터넷이 필요합니다.",
+    "ru": "Для перевода между английским и китайским без ключа. Сначала скачайте модели через интернет."
+  },
+  "nextAudio": {
+    "zh-CN": "翻译测试通过，继续选择音源",
+    "en": "Translation works? Set up audio",
+    "ja": "翻訳できたら音源の設定へ",
+    "ko": "번역 성공 후 오디오 설정하기",
+    "ru": "Перевод работает? Настройте звук"
+  },
+  "explainer": {
+    "zh-CN": "API Key 是翻译服务商给你的访问密钥。下面以 VoxGo 默认的硅基流动中国站为例。「OpenAI 兼容」是接口类型，用硅基流动的密钥即可。",
+    "en": "An API key lets VoxGo use your translation account. This example uses SiliconFlow China, the default. OpenAI-compatible describes the protocol. Use a SiliconFlow China key.",
+    "ja": "API キーで翻訳サービスに接続します。既定の SiliconFlow 中国版を例にします。「OpenAI 互換」は接続方式なので、SiliconFlow 中国版のキーを使います。",
+    "ko": "API 키는 번역 서비스 접속용입니다. 기본값인 SiliconFlow 중국 사이트 기준입니다. ‘OpenAI 호환’은 연결 규격이며 SiliconFlow 중국 사이트 키를 사용합니다.",
+    "ru": "Ключ API даёт доступ к сервису перевода. По умолчанию используется китайский сайт SiliconFlow. «Совместимый с OpenAI» означает формат запросов. Нужен ключ китайского сайта SiliconFlow."
+  },
+  "sourceApp": {
+    "zh-CN": "只想听队友？在 Windows 11 上先加入 Discord 语音频道，再从浮窗左上角的音源菜单选 Discord。想听整个电脑的声音，切回「系统声音 / 输入设备」。",
+    "en": "Only want your teammates? On Windows 11, join a Discord call, then pick Discord in the top-left audio menu. Switch back to system audio for all playback on the device.",
+    "ja": "仲間の声だけなら Windows 11 で Discord 通話に参加し、左上の音源メニューから Discord を選びます。全体を取り込むにはシステム音声に戻します。",
+    "ko": "팀원 음성만 들으려면 Windows 11에서 Discord 통화에 접속한 뒤 왼쪽 위 오디오 메뉴에서 Discord를 선택합니다. 장치 전체 소리를 들으려면 시스템 소리로 돌아가세요.",
+    "ru": "Только речь команды? В Windows 11 войдите в голосовой канал Discord и выберите Discord в меню звука вверху слева. Вернитесь к системному звуку, чтобы слышать всё устройство."
+  },
+  "finish": {
+    "zh-CN": "音量条有反应后，点「下一步」，确认设置并选择「完成并启动」。等待识别模型准备好，出现浮窗后再播放下一句。",
+    "en": "When the meter moves, click Next, review your choices and select Finish and Start. Wait for the speech model and overlay, then play another line.",
+    "ja": "メーターが動いたら「次へ」で設定を確認し「完了して開始」を選びます。認識モデルの準備とウィンドウの表示を待ち、次のセリフを流します。",
+    "ko": "음량 표시가 움직이면 ‘다음’을 눌러 설정을 확인하고 ‘완료 및 시작’을 누르세요. 모델과 플로팅 창이 준비되면 다음 대사를 재생하세요.",
+    "ru": "Если индикатор движется, нажмите «Далее», проверьте настройки и выберите «Завершить и запустить». Дождитесь модели и плавающего окна, затем воспроизведите новую реплику."
+  },
+  "success": {
+    "zh-CN": "看到原文和对应的译文，首次设置就完成了。",
+    "en": "Once you see both the original and the translation, you’re ready.",
+    "ja": "原文と訳文が両方出れば設定完了です。",
+    "ko": "원문과 번역문이 함께 보이면 설정 완료입니다.",
+    "ru": "Когда видны исходный текст и перевод, всё готово."
+  },
+  "keys": {
+    "zh-CN": "浮窗与快捷键",
+    "en": "Overlay and hotkeys",
+    "ja": "表示とショートカット",
+    "ko": "창과 단축키",
+    "ru": "Окно и клавиши"
+  },
+  "keyIntro": {
+    "zh-CN": "拖动浮窗调整位置。默认快捷键如下，按键冲突时可在设置里修改。找不到浮窗时，右键点击 Windows 任务栏托盘里的 VoxGo 图标。",
+    "en": "Drag the overlay to move it. Change these defaults in Settings if they conflict with a game. If the overlay disappears, right-click VoxGo in the Windows tray.",
+    "ja": "ドラッグで字幕を移動できます。キーがゲームと重なる場合は設定から変更できます。見失ったら Windows のトレイで VoxGo を右クリックします。",
+    "ko": "창을 끌어 옮기세요. 아래 기본 단축키가 게임과 겹치면 설정에서 변경하세요. 창이 보이지 않으면 Windows 트레이에서 VoxGo를 우클릭하세요.",
+    "ru": "Перетаскивайте окно мышью. Если клавиши заняты в игре, измените их в настройках. Чтобы найти окно, щёлкните правой кнопкой значок VoxGo в трее Windows."
+  },
+  "toggle": {
+    "zh-CN": "显示或隐藏浮窗",
+    "en": "Show or hide the overlay",
+    "ja": "表示と非表示の切り替え",
+    "ko": "창 표시 또는 숨기기",
+    "ru": "Показать или скрыть окно"
+  },
+  "pause": {
+    "zh-CN": "暂停或恢复翻译",
+    "en": "Pause or resume translation",
+    "ja": "翻訳を一時停止・再開",
+    "ko": "번역 일시 중지 또는 재개",
+    "ru": "Приостановить или возобновить перевод"
+  },
+  "cinema": {
+    "zh-CN": "切换经典浮窗与电影字幕",
+    "en": "Switch between classic and cinema views",
+    "ja": "通常表示と映画字幕の切り替え",
+    "ko": "기본 창과 영화 자막 전환",
+    "ru": "Переключить обычный и кинорежим"
+  },
+  "history": {
+    "zh-CN": "按住回看最近 8 句字幕，松开回到实时字幕",
+    "en": "Hold to review recent lines, release to return to live subtitles",
+    "ja": "長押しで履歴を確認、離すとリアルタイム表示",
+    "ko": "누르는 동안 최근 자막 보기, 놓으면 실시간으로 복귀",
+    "ru": "Удерживайте для просмотра истории и отпустите для возврата"
+  },
+  "clear": {
+    "zh-CN": "清空字幕历史",
+    "en": "Clear subtitle history",
+    "ja": "字幕履歴の消去",
+    "ko": "자막 기록 지우기",
+    "ru": "Очистить историю"
+  },
+  "partial": {
+    "zh-CN": "字幕末尾有省略号时，表示这句话还在翻译。回看、复制和手机端只显示已完成的译文。",
+    "en": "An ellipsis marks a translation in progress. History, copying and phone subtitles use finished lines only.",
+    "ja": "末尾の省略記号は翻訳中の印です。履歴、コピー、スマホには確定した訳文だけが使われます。",
+    "ko": "말줄임표는 번역 중이라는 뜻입니다. 기록, 복사, 휴대폰에는 완료된 번역만 사용됩니다.",
+    "ru": "Многоточие означает, что перевод ещё идёт. В историю, буфер обмена и на телефон попадают только готовые строки."
+  },
+  "tuning": {
+    "zh-CN": "识别与性能",
+    "en": "Speed and accuracy",
+    "ja": "認識精度と速度",
+    "ko": "인식 및 성능",
+    "ru": "Скорость и точность"
+  },
+  "updates": {
+    "zh-CN": "更新与隐私",
+    "en": "Updates and privacy",
+    "ja": "更新とプライバシー",
+    "ko": "업데이트 및 개인정보",
+    "ru": "Обновления и данные"
+  },
+  "help": {
+    "zh-CN": "常见问题排查",
+    "en": "Troubleshooting",
+    "ja": "困ったときは",
+    "ko": "문제 해결",
+    "ru": "Решение проблем"
+  },
+  "apiFail": {
+    "zh-CN": "测试 API Key 失败怎么办？",
+    "en": "Why did the API test fail?",
+    "ja": "API テストに失敗した",
+    "ko": "API 키 테스트 실패",
+    "ru": "Почему не проходит проверка ключа?"
+  },
+  "auth": {
+    "zh-CN": "401 或 403 时，重新复制密钥，去掉多余的空格，核对密钥和地址是否来自同一平台、同一站点，并确认账号有权使用该模型。",
+    "en": "For 401 or 403, paste the key again without spaces. Check that key and endpoint belong to the same provider and region, and that your account can use the model.",
+    "ja": "401・403 は空白を除いてキーを貼り直し、接続先とキーの提供元と地域が同じか、モデルの利用権限があるか確認します。",
+    "ko": "401 또는 403이면 공백 없이 키를 다시 붙여 넣으세요. 키와 주소의 제공업체와 지역, 모델 접근 권한을 확인하세요.",
+    "ru": "При 401 или 403 вставьте ключ без пробелов. Проверьте, что ключ и адрес относятся к одному сервису и региону, а аккаунту доступна модель."
+  },
+  "quota": {
+    "zh-CN": "提示找不到模型时，核对完整模型名和兼容地址。提示余额不足时查看服务商账户，遇到 429 先暂停翻译，检查额度与请求频率限制后再试。",
+    "en": "If the model is missing, check its full name and endpoint. Check your provider balance for billing errors. For 429, pause translation and check quota and rate limits before retrying.",
+    "ja": "モデルがなければ正式名と URL を確認します。残高不足ならアカウントを確認し、429 なら一時停止して利用枠と頻度制限を確認後に再試行します。",
+    "ko": "모델을 찾지 못하면 전체 이름과 주소를 확인하세요. 잔액 부족 시 계정을 확인하고 429라면 번역을 잠시 멈추고 할당량과 호출 제한을 확인하세요.",
+    "ru": "Если модель не найдена, проверьте полное имя и адрес. При ошибках оплаты проверьте баланс. При 429 приостановите перевод, проверьте квоту и частоту запросов, затем повторите тест."
+  },
+  "timeout": {
+    "zh-CN": "连接超时先检查网络。进入「设置 → 翻译 → 网络代理」，一般选「跟随系统」。不使用代理时可试「直连」，手动配置时地址和端口分开填。",
+    "en": "For a timeout, check connectivity and open Settings → Translation → Network Proxy. Start with system settings. Try Direct if you use no proxy. Enter the host and port separately for a manual proxy.",
+    "ja": "タイムアウトは回線と「設定 → 翻訳 → プロキシ」を確認。通常はシステムに従い、不要なら直接接続を試します。手動の場合はホストとポートを分けます。",
+    "ko": "시간 초과라면 네트워크와 설정 → 번역 → 네트워크 프록시를 확인하세요. 기본은 시스템 설정입니다. 프록시가 없으면 직접 연결을 시도하고 수동 설정 시 주소와 포트를 따로 입력하세요.",
+    "ru": "При тайм-ауте проверьте сеть и настройки прокси в разделе перевода. Начните с системных настроек. Без прокси попробуйте прямое подключение. Для ручной настройки введите адрес и порт отдельно."
+  },
+  "noAudio": {
+    "zh-CN": "游戏有声音，音量条却不动？",
+    "en": "Game audio but no meter movement?",
+    "ja": "音は聞こえるのにメーターが動かない",
+    "ko": "게임 소리가 나는데 음량 표시가 움직이지 않아요",
+    "ru": "Звук есть, а индикатор не движется?"
+  },
+  "audioFix": {
+    "zh-CN": "在「设置 → 帮助与反馈 → 自动检测」测试音频。先切到系统声音，核对 Windows 音量合成器里游戏的输出设备。若只采集应用，确认该应用正在发声，并重新选中它。",
+    "en": "Test audio in Settings → Help & Feedback → Auto Detect. Start with system audio and match the game’s output in Windows Volume Mixer. For app capture, play audio and reselect the app.",
+    "ja": "「設定 → ヘルプとフィードバック → 自動検出」で音声をテストします。システム音声と Windows 音量ミキサーのゲーム出力を合わせます。アプリ指定時は再生中に選び直します。",
+    "ko": "설정 → 도움말 및 피드백 → 자동 감지에서 소리를 테스트하세요. 시스템 소리와 Windows 볼륨 믹서의 게임 출력 장치를 맞추세요. 앱 캡처라면 재생 중에 앱을 다시 선택하세요.",
+    "ru": "Запустите проверку звука в разделе помощи и отзывов. Сверьте устройство системного звука с выходом игры в микшере Windows. Для захвата приложения выберите его заново во время воспроизведения."
+  },
+  "missing": {
+    "zh-CN": "音量条在动，为什么没有翻译字幕？",
+    "en": "The meter moves but there are no subtitles",
+    "ja": "音量は反応するのに訳が出ない",
+    "ko": "음량 표시는 움직이는데 자막이 없어요",
+    "ru": "Индикатор движется, но перевода нет?"
+  },
+  "missingFix": {
+    "zh-CN": "先确认翻译未暂停、浮窗没有隐藏。没有原文时检查 Whisper 是否下载完成、原文语言是否选对。只有原文时回到「设置 → 翻译」重新测试服务。独占全屏下可改用无边框窗口。",
+    "en": "Check for a paused or hidden overlay. No source text? Check the Whisper download and spoken language. Only source text? Test the service in Settings → Translation. Try borderless mode instead of exclusive fullscreen.",
+    "ja": "一時停止や非表示を解除します。原文がなければ Whisper と音声言語を確認し、原文だけなら設定の翻訳テストを実行します。全画面ではボーダーレスを試します。",
+    "ko": "일시 중지와 창 숨김을 확인하세요. 원문이 없으면 Whisper 다운로드와 음성 언어를 확인하세요. 원문만 있으면 설정 → 번역에서 서비스를 테스트하세요. 전체 화면에서는 테두리 없는 창을 써 보세요.",
+    "ru": "Проверьте паузу и видимость окна. Нет текста речи — проверьте загрузку Whisper и язык речи. Есть только оригинал — повторите тест в настройках перевода. Попробуйте окно без рамки."
+  },
+  "modelsFail": {
+    "zh-CN": "模型下载失败或字幕很慢？",
+    "en": "Download stuck or subtitles late?",
+    "ja": "モデルを取得できない、字幕が遅い",
+    "ko": "모델 다운로드 실패 또는 자막 지연",
+    "ru": "Не скачивается модель или запаздывают субтитры?"
+  },
+  "modelsFix": {
+    "zh-CN": "确认程序目录可写、磁盘空间充足。Whisper 下载失败可更换下载源并重启，或用 Full。离线翻译模型仍需单独下载。字幕慢时在「帮助与反馈」查看是识别还是翻译耗时长，再分别调整识别模式或检查网络。",
+    "en": "Check folder permissions and free space. For Whisper, change the download source and restart, or use Full. Offline translation still needs a separate model. Check recognition and translation times in Help & Feedback to decide whether to tune speech settings or check the network.",
+    "ja": "保存先の権限と空き容量を確認。Whisper の取得元を変えて再起動するか Full を使います。オフライン翻訳モデルは別途必要です。ヘルプで認識と翻訳の時間を比べ、認識設定やネットワークを確認します。",
+    "ko": "폴더 쓰기 권한과 디스크 여유를 확인하세요. Whisper 다운로드 출처를 바꾼 후 재시작하거나 Full을 쓰세요. 오프라인 번역 모델은 따로 받아야 합니다. 도움말에서 인식과 번역 시간을 비교해 인식 설정이나 네트워크를 확인하세요.",
+    "ru": "Проверьте права записи и свободное место. Смените источник Whisper и перезапустите программу или возьмите Full. Модель перевода скачивается отдельно. Сравните время распознавания и перевода в разделе помощи, затем проверьте настройки речи или сеть."
+  },
+  "phoneFail": {
+    "zh-CN": "手机扫码后打不开？",
+    "en": "Can’t connect your phone?",
+    "ja": "スマホが接続できない",
+    "ko": "휴대폰 연결이 안 돼요",
+    "ru": "Телефон не подключается?"
+  },
+  "phoneFix": {
+    "zh-CN": "确认手机没在用移动数据，电脑和手机可在局域网内互访。检查防火墙是否允许 VoxGo 在专用网络通信。如果二维码过期或已用过，请重新生成。",
+    "en": "Check that the phone is on Wi-Fi and both devices can reach each other. Check VoxGo’s private-network firewall permission. Generate a new QR code if the previous one expired or was used.",
+    "ja": "スマホは Wi-Fi に接続し、端末間通信とプライベートネットワークでの VoxGo の許可を確認します。期限切れや使用済みなら QR コードを再発行します。",
+    "ko": "휴대폰 Wi-Fi와 기기 간 통신을 확인하세요. 개인 네트워크에서 VoxGo 방화벽 권한을 확인하세요. 만료됐거나 사용한 QR 코드는 새로 만드세요.",
+    "ru": "Проверьте Wi-Fi, связь между устройствами и доступ VoxGo к частной сети в брандмауэре. Если QR-код истёк или использован, создайте новый."
+  },
+  "top": {
+    "zh-CN": "回到顶部",
+    "en": "Back to top",
+    "ja": "先頭へ",
+    "ko": "맨 위로",
+    "ru": "Наверх"
+  },
+  "shotWidth": {
+    "zh-CN": "845",
+    "en": "845",
+    "ja": "845",
+    "ko": "845",
+    "ru": "960"
+  },
+  "modelJump": {
+    "zh-CN": "推荐模型",
+    "en": "Model picks",
+    "ja": "おすすめモデル",
+    "ko": "추천 모델",
+    "ru": "Выбор модели"
+  },
+  "providerJump": {
+    "zh-CN": "各家官方入口与配置",
+    "en": "Provider links and settings",
+    "ja": "各社の公式サイトと設定",
+    "ko": "공식 사이트 및 설정",
+    "ru": "Официальные сайты и настройки"
+  },
+  "modelTitle": {
+    "zh-CN": "硅基流动上选哪个模型？",
+    "en": "Which SiliconFlow model should I use?",
+    "ja": "SiliconFlow でどのモデルを選ぶ？",
+    "ko": "SiliconFlow 모델 고르기",
+    "ru": "Какую модель выбрать в SiliconFlow?"
+  },
+  "modelIntro": {
+    "zh-CN": "使用硅基流动中国站时，保留上面的密钥和兼容地址，只替换「模型名」，再点「测试翻译」。想免费使用，先在模型广场确认该模型标为免费，并检查账号额度。",
+    "en": "On SiliconFlow China, keep your key and endpoint. Change only the model name, then test translation. For free use, check the model’s current price and your account quota first.",
+    "ja": "SiliconFlow 中国版ではキーと URL を変えずにモデル名だけを変更し、翻訳をテストします。無料で使うには、モデルの料金表示とアカウントの利用枠を先に確認してください。",
+    "ko": "SiliconFlow 중국 사이트에서는 키와 주소를 유지하고 모델 이름만 바꾼 뒤 번역을 테스트하세요. 무료로 쓰려면 모델 가격과 계정 한도를 먼저 확인하세요.",
+    "ru": "В китайской версии SiliconFlow оставьте ключ и адрес, поменяйте только имя модели и проверьте перевод. Для бесплатного использования проверьте цену модели и квоту аккаунта."
+  },
+  "catalog": {
+    "zh-CN": "查看硅基流动模型与价格",
+    "en": "View SiliconFlow models and pricing",
+    "ja": "SiliconFlow のモデルと料金",
+    "ko": "SiliconFlow 모델과 요금 보기",
+    "ru": "Модели и цены SiliconFlow"
+  },
+  "defaultUse": {
+    "zh-CN": "初次使用",
+    "en": "Start here",
+    "ja": "初めての方",
+    "ko": "처음 사용할 때",
+    "ru": "Для начала"
+  },
+  "hunyuanDesc": {
+    "zh-CN": "混元是默认翻译模型。玩游戏、听队友报点，建议先用它。支持在整句译完前预览部分字幕。",
+    "en": "Hunyuan is the default. Start here for game dialogue and team callouts. It supports partial subtitles while a line is still being translated.",
+    "ja": "既定の Hunyuan はゲームのセリフや仲間の報告におすすめです。文の途中から訳を表示できます。",
+    "ko": "기본 모델인 혼위안은 게임 대사나 팀원 콜을 들을 때 먼저 써 보세요. 문장이 끝나기 전 부분 자막을 지원합니다.",
+    "ru": "По умолчанию выбран Hunyuan. Начните с него для диалогов и командных подсказок. Поддерживает предварительные субтитры."
+  },
+  "spareUse": {
+    "zh-CN": "备用选择",
+    "en": "Alternative",
+    "ja": "予備のモデル",
+    "ko": "대안",
+    "ru": "Запасной вариант"
+  },
+  "qwenDesc": {
+    "zh-CN": "混元经常超时或术语翻译不理想时，可换千问 8B 试同一句。当前版本会等整句译完再显示。",
+    "en": "If Hunyuan times out or gets terms wrong, compare the same line with Qwen3-8B. VoxGo displays the finished line for this model.",
+    "ja": "Hunyuan でタイムアウトや用語の誤訳が続いたら、同じ文を Qwen3-8B で試します。訳は全文が確定すると表示されます。",
+    "ko": "혼위안에서 시간 초과나 용어 오역이 잦으면 같은 문장을 Qwen3-8B로 비교하세요. 번역이 끝나면 전체 문장이 표시됩니다.",
+    "ru": "Если Hunyuan отвечает с задержкой или путает термины, сравните ту же фразу с Qwen3-8B. Перевод появится целиком."
+  },
+  "qualityUse": {
+    "zh-CN": "付费推荐",
+    "en": "Paid option",
+    "ja": "有料の候補",
+    "ko": "유료 추천",
+    "ru": "Платный вариант"
+  },
+  "deepDesc": {
+    "zh-CN": "更在意复杂对白的翻译质量时，优先试这款。它在 VoxGo 的一轮游戏文本对比中表现最好，实际字幕还受语音识别和网络影响。",
+    "en": "Try this for complex dialogue. It led one VoxGo game-text comparison. Live results also depend on recognition and network conditions.",
+    "ja": "複雑なセリフの訳を重視する方向けです。VoxGo のゲーム文の比較テストで首位でした。実際の字幕は音声認識や回線にも左右されます。",
+    "ko": "복잡한 대사의 번역 품질을 중시할 때 추천합니다. VoxGo 게임 텍스트 비교 한 차례에서 가장 좋은 결과를 냈습니다. 실제 자막은 음성 인식과 네트워크의 영향도 받습니다.",
+    "ru": "Для сложных диалогов. Модель показала лучший результат в одном из сравнений игровых текстов VoxGo. На субтитры также влияют распознавание и сеть."
+  },
+  "streamUse": {
+    "zh-CN": "增量字幕备选",
+    "en": "Another preview option",
+    "ja": "途中表示の別候補",
+    "ko": "부분 자막 대안",
+    "ru": "Ещё один вариант с предпросмотром"
+  },
+  "streamDesc": {
+    "zh-CN": "想保留增量字幕又想换模型，可以试千问 30B。调用前先确认费用。",
+    "en": "Try Qwen 30B to keep partial subtitles when switching models. Check the price before using it.",
+    "ja": "途中表示を維持しながらモデルを変えるなら Qwen 30B も使えます。先に料金を確認してください。",
+    "ko": "부분 자막을 유지하면서 모델을 바꾸려면 Qwen 30B도 가능합니다. 먼저 요금을 확인하세요.",
+    "ru": "Для смены модели с сохранением предварительных субтитров подойдёт Qwen 30B. Сначала уточните цену."
+  },
+  "moreModels": {
+    "zh-CN": "其他测试过的硅基流动模型",
+    "en": "Other models tested on SiliconFlow",
+    "ja": "SiliconFlow で検証したその他のモデル",
+    "ko": "SiliconFlow에서 테스트한 다른 모델",
+    "ru": "Другие модели, проверенные в SiliconFlow"
+  },
+  "moreNote": {
+    "zh-CN": "下列模型也做过翻译测试。GLM-5.3-Flash 在测试时等待较久，实时语音建议先试上面的模型。平台可能调整模型名称或下架模型，请以当前列表为准。",
+    "en": "These also went through translation tests. GLM-5.3-Flash was slow in our test. Try the models above first for live speech. Check the current catalog for changes.",
+    "ja": "以下も翻訳テスト済みです。GLM-5.3-Flash は応答が遅かったため、リアルタイム用途では上の候補を先に試してください。提供状況は最新の一覧で確認してください。",
+    "ko": "아래 모델도 테스트했습니다. GLM-5.3-Flash는 테스트에서 느려 실시간 음성에는 위 모델부터 권장합니다. 현재 제공 여부는 목록에서 확인하세요.",
+    "ru": "Эти модели тоже прошли проверку перевода. В наших тестах GLM-5.3-Flash отвечала долго. Для живой речи начните с вариантов выше. Проверьте доступность в каталоге."
+  },
+  "apiDocs": {
+    "zh-CN": "接入文档",
+    "en": "API docs",
+    "ja": "API ドキュメント",
+    "ko": "API 문서",
+    "ru": "Документация"
+  },
+  "aliyun": {
+    "zh-CN": "阿里云百炼（北京）",
+    "en": "Alibaba Cloud (Beijing)",
+    "ja": "Alibaba Cloud（北京）",
+    "ko": "Alibaba Cloud (베이징)",
+    "ru": "Alibaba Cloud (Пекин)"
+  },
+  "zhipu": {
+    "zh-CN": "智谱",
+    "en": "Zhipu AI",
+    "ja": "智譜 AI",
+    "ko": "Zhipu AI",
+    "ru": "Zhipu AI"
+  },
+  "localServer": {
+    "zh-CN": "本地服务 · Ollama",
+    "en": "Local server · Ollama",
+    "ja": "ローカルサーバー · Ollama",
+    "ko": "로컬 서버 · Ollama",
+    "ru": "Локальный сервер · Ollama"
+  },
+  "ollama": {
+    "zh-CN": "先启动本机服务，填写已安装的模型名。下方是 Ollama 默认端口的示例，本机无需认证时密钥可留空。请勿填入云端密钥。",
+    "en": "Start the local server and enter an installed model name. The example uses Ollama’s default port. Leave the key empty if no local authentication is needed. Keep cloud keys out of this field.",
+    "ja": "ローカルサーバーを起動して導入済みのモデル名を入力します。例は Ollama の既定ポートです。認証が不要ならキーは空欄にし、クラウドのキーは入力しないでください。",
+    "ko": "로컬 서버를 실행하고 설치된 모델 이름을 입력하세요. 아래 예시는 Ollama 기본 포트입니다. 인증이 필요 없으면 키를 비워 두세요. 클라우드 키를 입력하지 마세요.",
+    "ru": "Запустите локальный сервер и введите имя установленной модели. Ниже указан стандартный порт Ollama. Если авторизация не нужна, оставьте ключ пустым. Не вводите облачные ключи."
+  },
+  "googlePrice": {
+    "zh-CN": "Google 官方价格",
+    "en": "Google pricing",
+    "ja": "Google の料金",
+    "ko": "Google 요금",
+    "ru": "Цены Google"
+  },
+  "virtualJump": {
+    "zh-CN": "找不到音源？试试虚拟声卡",
+    "en": "Missing audio device? Try a virtual cable",
+    "ja": "音源が見つからないときは仮想デバイスを試す",
+    "ko": "오디오 장치가 없으면 가상 케이블 사용하기",
+    "ru": "Нет источника звука? Попробуйте виртуальный кабель"
+  },
+  "virtualTitle": {
+    "zh-CN": "用虚拟声卡采集游戏或语音聊天",
+    "en": "Capture game or chat audio with a virtual cable",
+    "ja": "仮想オーディオでゲームや通話を取り込む",
+    "ko": "가상 오디오 케이블로 게임 또는 음성 채팅 캡처",
+    "ru": "Захват звука игры или чата через виртуальный кабель"
+  },
+  "virtualIntro": {
+    "zh-CN": "如果设备列表只有麦克风，或选对耳机后音量条仍不动，先点「刷新」，再试一次「测试音频」。仍然收不到声音，可以用 VB-CABLE 把游戏或 Discord 的声音单独送到 VoxGo。",
+    "en": "If only microphones appear, or the meter stays flat with the correct headphones, refresh the device list and test audio again. If that fails, VB-CABLE can route game or Discord audio directly to VoxGo.",
+    "ja": "マイクしか表示されない、または正しいイヤホンでもメーターが動かない場合は、一覧を更新して音声を再テストします。改善しなければ VB-CABLE でゲームや Discord の音だけを VoxGo に送れます。",
+    "ko": "마이크만 보이거나 헤드폰을 올바르게 골라도 음량 표시가 움직이지 않으면 목록을 새로 고치고 다시 테스트하세요. 여전히 안 되면 VB-CABLE로 게임 또는 Discord 소리만 VoxGo로 보낼 수 있습니다.",
+    "ru": "Если видны только микрофоны или индикатор не движется с нужными наушниками, обновите список и повторите проверку. Если звука нет, направьте игру или Discord в VoxGo через VB-CABLE."
+  },
+  "sendTo": {
+    "zh-CN": "游戏或 Discord 的输出",
+    "en": "Game or Discord output",
+    "ja": "ゲーム・Discord の出力",
+    "ko": "게임 또는 Discord 출력",
+    "ru": "Выход игры или Discord"
+  },
+  "receiveFrom": {
+    "zh-CN": "VoxGo 的输入",
+    "en": "VoxGo input",
+    "ja": "VoxGo の入力",
+    "ko": "VoxGo 입력",
+    "ru": "Вход VoxGo"
+  },
+  "installCable": {
+    "zh-CN": "安装 VB-CABLE",
+    "en": "Install VB-CABLE",
+    "ja": "VB-CABLE をインストール",
+    "ko": "VB-CABLE 설치",
+    "ru": "Установите VB-CABLE"
+  },
+  "cableLink": {
+    "zh-CN": "VB-Audio 官方下载",
+    "en": "Download from VB-Audio",
+    "ja": "VB-Audio 公式ダウンロード",
+    "ko": "VB-Audio 공식 다운로드",
+    "ru": "Скачать с сайта VB-Audio"
+  },
+  "routeAudio": {
+    "zh-CN": "把要翻译的声音送进虚拟声卡",
+    "en": "Route only the audio you want",
+    "ja": "翻訳する音をケーブルに送る",
+    "ko": "번역할 소리만 보내기",
+    "ru": "Направьте нужный звук в кабель"
+  },
+  "listen": {
+    "zh-CN": "让耳机也能听到声音",
+    "en": "Keep hearing the audio",
+    "ja": "イヤホンでも聞く",
+    "ko": "헤드폰으로도 듣기",
+    "ru": "Верните звук в наушники"
+  },
+  "testCable": {
+    "zh-CN": "在 VoxGo 里选输入并验证",
+    "en": "Select the input in VoxGo and test it",
+    "ja": "VoxGo で入力を選んで確認",
+    "ko": "VoxGo에서 입력 선택 및 확인",
+    "ru": "Проверьте вход в VoxGo"
+  },
+  "undoCable": {
+    "zh-CN": "恢复原设置时，把应用或 Windows 输出改回耳机，取消「侦听此设备」，再把 VoxGo 切回耳机对应的「系统声音」。",
+    "en": "To undo, restore the app or Windows output to headphones, uncheck Listen to this device and select the headphones’ system audio in VoxGo.",
+    "ja": "元に戻すにはアプリや Windows の出力をイヤホンに戻し、デバイスの試聴をオフにし、VoxGo でイヤホンのシステム音声を選びます。",
+    "ko": "원래대로 돌리려면 앱이나 Windows 출력을 헤드폰으로 바꾸고 ‘이 장치로 듣기’를 끈 뒤 VoxGo에서 헤드폰의 시스템 소리를 선택하세요.",
+    "ru": "Чтобы отменить настройку, верните вывод приложения или Windows на наушники, отключите прослушивание и выберите системный звук наушников в VoxGo."
+  },
+  "nvidia": {
+    "zh-CN": "使用兼容的 NVIDIA 显卡？",
+    "en": "Have a compatible NVIDIA GPU?",
+    "ja": "対応する NVIDIA GPU をお使いですか？",
+    "ko": "호환 NVIDIA GPU가 있나요?",
+    "ru": "Есть совместимая видеокарта NVIDIA?"
+  },
+  "broadcast": {
+    "zh-CN": "需要给语音聊天降噪时，也可以在 NVIDIA Broadcast 的扬声器设置中选择实际耳机并开启降噪。把聊天应用的输出改成 NVIDIA Broadcast，再在 VoxGo 中测试相应的虚拟扬声器回环设备（如果列表中有）。",
+    "en": "For voice chat noise removal, select your physical headphones in NVIDIA Broadcast’s speaker settings and enable noise removal. Route the chat app to NVIDIA Broadcast and test the virtual speaker loopback in VoxGo if it appears.",
+    "ja": "通話のノイズを減らすには NVIDIA Broadcast のスピーカー設定でイヤホンを選び、ノイズ除去を有効にします。通話アプリの出力を NVIDIA Broadcast にして、VoxGo に仮想スピーカーのループバックがあればテストします。",
+    "ko": "음성 채팅 잡음을 줄이려면 NVIDIA Broadcast 스피커 설정에서 실제 헤드폰을 고르고 소음 제거를 켜세요. 채팅 앱 출력을 NVIDIA Broadcast로 바꾸고 VoxGo에 가상 스피커 루프백이 보이면 테스트하세요.",
+    "ru": "Для подавления шума выберите наушники в настройках динамиков NVIDIA Broadcast и включите шумоподавление. Выведите звук чата в NVIDIA Broadcast и проверьте в VoxGo захват виртуальных динамиков, если они есть в списке."
+  },
+  "local1": {
+    "zh-CN": "选择本地离线翻译",
+    "en": "Select Offline Translation",
+    "ja": "オフライン翻訳を選択",
+    "ko": "오프라인 번역 선택",
+    "ru": "Выберите офлайн-перевод"
+  },
+  "local2": {
+    "zh-CN": "在向导或「设置 → 翻译」中将翻译服务切换为「本地离线翻译」。英译中和中译英都不需要密钥。如果看不到离线选项，先在浮窗把语言切回英中或中英。其他语言组合请使用在线服务。",
+    "en": "In the wizard or Settings → Translation, choose Offline Translation. Neither direction needs a key. Other language pairs require an online provider.",
+    "ja": "ウィザードまたは「設定 → 翻訳」でオフライン翻訳を選択します。英語と中国語の双方向にキーは不要です。他の言語の組み合わせにはオンライン翻訳を使ってください。",
+    "ko": "마법사 또는 설정 → 번역에서 오프라인 번역을 선택하세요. 영어와 중국어 양방향 모두 키가 필요 없습니다. 다른 언어 조합은 온라인 서비스를 이용하세요.",
+    "ru": "В мастере или в разделе «Настройки → Перевод» выберите офлайн-перевод. Ключ не нужен для обоих направлений. Для других языковых пар подключите онлайн-сервис."
+  },
+  "local3": {
+    "zh-CN": "准备识别和翻译模型",
+    "en": "Install the speech and translation models",
+    "ja": "音声認識モデルと翻訳モデルを準備",
+    "ko": "음성 인식 및 번역 모델 설치",
+    "ru": "Установите модели распознавания и перевода"
+  },
+  "local4": {
+    "zh-CN": "所有版本都要点「下载离线翻译模型」，首次下载 OPUS 约 317 MB。Lite 用户还要按启动提示下载 Whisper 语音识别模型。两种模型都准备好后即可断网使用。",
+    "en": "If you use Lite, download the Whisper speech model when prompted. In every edition, select Download Offline Translation Model to get OPUS (about 317 MB). Once both models are ready you can disconnect.",
+    "ja": "Lite では案内に従って Whisper 音声認識モデルを取得します。どのエディションでもオフライン翻訳モデルのダウンロードから OPUS（約 317 MB）を取得してください。両方そろえばオフラインで使えます。",
+    "ko": "Lite에서는 안내에 따라 Whisper 음성 인식 모델을 받으세요. 모든 버전에서 오프라인 번역 모델 다운로드를 눌러 OPUS(약 317MB)를 받으세요. 두 모델이 준비되면 인터넷 없이 사용할 수 있습니다.",
+    "ru": "В Lite по подсказке скачайте модель распознавания Whisper. Во всех версиях отдельно скачайте модель офлайн-перевода OPUS (около 317 МБ). Когда обе модели готовы, интернет можно отключить."
+  },
+  "local5": {
+    "zh-CN": "下载完成后点击「测试翻译」，看到译文就可以继续。之后在浮窗选择「英语 → 中文」或「中文 → 英语」。",
+    "en": "Click Test Translation. On the overlay, set the source to the language spoken in the game, select the subtitle language, then play a line of dialogue.",
+    "ja": "翻訳をテストし、画面上で原文をゲームの音声言語、訳文を読みたい言語に設定してセリフを再生します。",
+    "ko": "번역 테스트를 누르세요. 오버레이에서 원문은 게임 음성 언어로, 번역문은 읽을 언어로 설정하고 대사를 재생하세요.",
+    "ru": "Нажмите «Проверить перевод». В окне субтитров выберите язык озвучки и язык перевода, затем включите реплику в игре."
+  },
+  "audio1": {
+    "zh-CN": "选中正在播放声音的设备",
+    "en": "Choose the playback device",
+    "ja": "再生中の機器を選択",
+    "ko": "재생 장치 선택",
+    "ru": "Выберите устройство воспроизведения"
+  },
+  "audio2": {
+    "zh-CN": "在向导第 3 步，选择与你的耳机或扬声器同名、带「系统声音」或 Loopback 的设备。普通麦克风通常收不到游戏声音。点击「测试音频」，播放一段对白，确认音量条会跳动。",
+    "en": "In step 3, choose the System audio or Loopback entry for your headphones or speakers. Click Test Audio, play dialogue and check that the level meter moves.",
+    "ja": "手順 3 でイヤホンやスピーカーと同じ名前のシステム音声または Loopback を選びます。「音声をテスト」を押してセリフを再生し、メーターを確認します。",
+    "ko": "3단계에서 헤드폰이나 스피커와 같은 이름의 시스템 소리 또는 Loopback 장치를 고릅니다. ‘오디오 테스트’를 누르고 대사를 재생해 음량 표시가 움직이는지 보세요.",
+    "ru": "На шаге 3 выберите системный звук или Loopback с названием ваших наушников или колонок. Нажмите «Проверить звук», включите диалог и проверьте индикатор."
+  },
+  "audio3": {
+    "zh-CN": "设置原文和译文语言",
+    "en": "Set the language pair",
+    "ja": "言語を設定",
+    "ko": "언어 설정",
+    "ru": "Укажите языки"
+  },
+  "audio4": {
+    "zh-CN": "原文选游戏实际说的语言，译文选要显示的语言。例如听英语看中文，就选「英语 → 中文」。测试接口只翻译一段文字，实际收音要用游戏对白来检查。",
+    "en": "Choose the spoken language first and the subtitle language second. The API test translates a sample sentence. Play game dialogue to check audio capture.",
+    "ja": "原文には実際に話される言語、訳文には字幕の言語を指定します。API テストは例文を翻訳するだけなので、ゲームのセリフで音声入力を確認します。",
+    "ko": "원문은 실제 음성 언어로, 번역문은 자막 언어로 지정하세요. API 테스트는 예문만 번역하므로 실제 게임 대사를 재생해 소리 입력을 확인하세요.",
+    "ru": "Сначала выберите язык озвучки, затем язык субтитров. Тест API переводит только пример текста. Чтобы проверить захват звука, включите диалог в игре."
+  },
+  "audio6": {
+    "zh-CN": "解锁后拖动浮窗右下角可调整大小。紧凑模式只剩译文时，拉高窗口查看原文。电影字幕只剩一个小圆点时，将鼠标移到圆点上就能看到工具栏，拖动圆点可移动字幕。",
+    "en": "Unlock the overlay and drag its bottom-right corner to resize. Make compact view taller to see source text. In cinema view, hover over the dot to show controls or drag it to move subtitles.",
+    "ja": "ロックを解除して右下をドラッグするとサイズを変えられます。コンパクト表示で原文を見るには高さを広げます。映画字幕では点にカーソルを合わせてツールバーを表示し、ドラッグで移動します。",
+    "ko": "잠금을 풀고 창 오른쪽 아래를 끌어 크기를 조절하세요. 작은 창에서 원문을 보려면 높이를 늘리세요. 영화 자막의 점에 마우스를 올리면 도구 모음이 보이고 끌면 자막이 이동합니다.",
+    "ru": "Снимите блокировку и тяните правый нижний угол. Увеличьте высоту компактного окна, чтобы видеть исходный текст. В кинорежиме наведите курсор на точку, чтобы увидеть панель, или перетащите точку для перемещения субтитров."
+  },
+  "phone1": {
+    "zh-CN": "连接同一局域网",
+    "en": "Join the same network",
+    "ja": "同じネットワークに接続",
+    "ko": "같은 네트워크에 연결",
+    "ru": "Подключитесь к одной сети"
+  },
+  "phone2": {
+    "zh-CN": "手机字幕默认关闭。先让电脑和手机连到同一个可信网络。字幕在局域网内以明文传输，请避免使用公共 Wi-Fi。",
+    "en": "Connect your PC and phone to the same trusted network. Subtitles travel unencrypted over the local network, so avoid public Wi-Fi.",
+    "ja": "パソコンとスマホを同じ信頼できるネットワークに接続します。字幕は暗号化されないため、公共 Wi-Fi は避けてください。",
+    "ko": "PC와 휴대폰을 같은 신뢰할 수 있는 네트워크에 연결하세요. 자막은 암호화되지 않으므로 공용 Wi-Fi는 피하세요.",
+    "ru": "Подключите компьютер и телефон к одной доверенной сети. Субтитры передаются без шифрования, поэтому избегайте общедоступного Wi-Fi."
+  },
+  "phone3": {
+    "zh-CN": "开启手机字幕并扫码",
+    "en": "Enable phone subtitles and scan the code",
+    "ja": "スマホ字幕を有効にしてスキャン",
+    "ko": "휴대폰 자막 켜고 QR 코드 스캔",
+    "ru": "Включите субтитры и отсканируйте код"
+  },
+  "phone4": {
+    "zh-CN": "点击浮窗上的二维码图标，选择「开启并显示二维码」，再用手机扫码。二维码两分钟内有效，只能使用一次，请勿分享截图。",
+    "en": "Click the QR icon on the overlay, enable phone subtitles and scan the code. It works once and expires in two minutes. Keep it private.",
+    "ja": "画面の QR アイコンから機能を有効にし、表示されたコードをスマホで読み取ります。コードは 2 分間有効で 1 回のみ使えます。画像を共有しないでください。",
+    "ko": "오버레이에서 QR 아이콘을 눌러 기능을 켜고 휴대폰으로 코드를 스캔하세요. 코드는 2분 동안 한 번만 유효합니다. 스크린샷을 공유하지 마세요.",
+    "ru": "Нажмите значок QR-кода, включите показ субтитров и отсканируйте код телефоном. Он одноразовый и действует две минуты. Не делитесь снимком экрана."
+  },
+  "phone5": {
+    "zh-CN": "重新连接或停止共享",
+    "en": "Reconnect or stop sharing",
+    "ja": "再接続と共有の停止",
+    "ko": "다시 연결하거나 공유 중지",
+    "ru": "Переподключение и отключение"
+  },
+  "phone6": {
+    "zh-CN": "连接中断时，在原来的手机标签页点「重新连接」。再连一台手机时，点「添加手机」生成新码。要停止共享，在电脑上选「关闭并撤销全部授权」。下次使用时重新扫码。",
+    "en": "Use Reconnect in the same browser tab on your phone. To stop sharing, turn off phone subtitles and revoke access on your PC. Scan a new code next time.",
+    "ja": "スマホの同じタブで再接続します。共有を終了するときはパソコンで機能をオフにし、すべての許可を取り消します。次回は再度スキャンします。",
+    "ko": "휴대폰의 기존 탭에서 다시 연결을 누르세요. 공유를 중지하려면 PC에서 기능을 끄고 모든 권한을 철회하세요. 다음에는 새 코드를 스캔하세요.",
+    "ru": "Нажмите «Переподключить» в той же вкладке телефона. Чтобы прекратить показ, отключите функцию на компьютере и отзовите разрешения. В следующий раз отсканируйте новый код."
+  },
+  "tune1": {
+    "zh-CN": "游戏卡顿时，打开「设置 → 语音」，先试 CPU 的「极速 / 游戏性能」。默认使用 2 个线程，可以改成 1 个再比较帧率和字幕延迟。",
+    "en": "If your game stutters, open Settings → Speech and try the fast gaming mode on CPU. Start with the default two threads, then compare frame rate and subtitle delay with one.",
+    "ja": "ゲームが重ければ「設定 → 音声」で CPU の高速ゲームモードを試します。標準の 2 スレッドと 1 スレッドでフレームレートと字幕遅延を比べます。",
+    "ko": "게임이 끊기면 설정 → 음성에서 CPU의 빠른 게임 모드를 써 보세요. 기본 2스레드와 1스레드에서 프레임과 자막 지연을 비교하세요.",
+    "ru": "Если игра тормозит, откройте настройки речи и включите быстрый игровой режим на ЦП. Сравните частоту кадров и задержку субтитров на двух потоках по умолчанию и на одном."
+  },
+  "tune2": {
+    "zh-CN": "原文经常听错时，先核对原文语言，再试「准确」模式。只有语音几乎全是英语时才开启「纯英文环境」，首次会另下英文模型。",
+    "en": "If transcripts are wrong, check the spoken language and try the accuracy mode. Enable English-only mode only for mostly English speech. It downloads a separate model.",
+    "ja": "原文が違う場合は音声言語を確認し、精度重視のモードを試します。ほぼ英語だけなら英語専用モードで別のモデルを取得できます。",
+    "ko": "원문이 잘못 인식되면 음성 언어를 확인하고 정확도 모드를 사용해 보세요. 거의 영어만 나올 때만 영어 전용 모드를 켜세요. 별도 모델을 받습니다.",
+    "ru": "При ошибках в тексте проверьте язык речи и попробуйте точный режим. Режим только для английского загружает отдельную модель. Включайте его, если почти вся речь на английском."
+  },
+  "tune3": {
+    "zh-CN": "使用 NVIDIA 显卡时可选「NVIDIA GPU / CUDA」。Lite 和 Full 缺少运行库时按提示下载并重启。GPU 下会切换到「均衡」，CPU 线程选项变灰属于正常现象。",
+    "en": "For NVIDIA, select NVIDIA GPU / CUDA. In Lite or Full, download missing libraries when prompted and restart. GPU mode uses Balanced and disables the CPU thread control.",
+    "ja": "NVIDIA GPU / CUDA を選ぶと、Lite と Full では不足するライブラリを取得して再起動します。GPU はバランスモードになり、CPU スレッド設定は無効になります。",
+    "ko": "NVIDIA GPU / CUDA를 선택하세요. Lite 또는 Full에서 안내에 따라 누락된 라이브러리를 받고 재시작하세요. GPU 사용 시 균형 모드로 바뀌며 CPU 스레드 설정은 비활성화됩니다.",
+    "ru": "Выберите NVIDIA GPU / CUDA. В Lite и Full скачайте недостающие библиотеки по запросу и перезапустите программу. На GPU включается сбалансированный режим, настройка потоков ЦП отключена."
+  },
+  "update1": {
+    "zh-CN": "在「设置 → 关于」检查更新。若显示「下次启动时更新」，从托盘退出后重新打开。完整包下载并校验后，点「安装并重启」，回到「关于」确认版本。",
+    "en": "Check for updates in Settings → About. For an update on next launch, quit from the tray and reopen. For a full package, download it, wait for verification, choose Install and Restart, then check the version in About.",
+    "ja": "「設定 → 情報」で更新を確認します。次回起動時の更新はトレイから終了して開き直します。フル更新は取得と検証後にインストールして再起動し、バージョンを確認します。",
+    "ko": "설정 → 정보에서 업데이트를 확인하세요. 다음 실행 시 적용되면 트레이에서 종료 후 다시 여세요. 전체 패키지는 다운로드와 검증 후 설치 및 재시작을 누르고 버전을 확인하세요.",
+    "ru": "Проверьте обновления в настройках, в разделе «О программе». Для обновления при следующем запуске выйдите через трей и откройте программу. Для полной сборки дождитесь загрузки и проверки, выберите установку с перезапуском, затем проверьте версию."
+  },
+  "update2": {
+    "zh-CN": "语音识别在电脑上完成，在线翻译会将识别出的文字发给所选服务商。基础使用统计始终开启，详细统计可在设置中关闭。两者都不含语音、字幕或密钥。请勿公开 user_settings.json。",
+    "en": "Speech recognition runs on your PC. Online translation sends text to your provider. Basic statistics are always on. Detailed statistics can be disabled in Settings. Neither includes audio, subtitles or keys. Keep user_settings.json private.",
+    "ja": "音声認識は端末内で行い、オンライン翻訳では認識した文字を選んだサービスに送ります。基本統計は常時有効で、詳細統計は設定で無効にできます。どちらも音声、字幕、キーを含みません。user_settings.json は公開しないでください。",
+    "ko": "음성 인식은 PC에서 처리하며 온라인 번역은 인식한 텍스트를 제공업체에 보냅니다. 기본 통계는 항상 켜져 있고 상세 통계는 설정에서 끌 수 있습니다. 둘 다 음성, 자막, 키를 포함하지 않습니다. user_settings.json을 공유하지 마세요.",
+    "ru": "Речь распознаётся на ПК. При онлайн-переводе текст отправляется провайдеру. Базовая статистика включена всегда, подробную можно отключить. В обеих нет звука, субтитров или ключей. Не публикуйте user_settings.json."
+  },
+  "cable1": {
+    "zh-CN": "下载 Windows 版，解压后以管理员身份运行对应系统的安装程序。安装驱动，重启电脑，再打开 VoxGo。",
+    "en": "Download the Windows package and extract it. Run the installer for your system as administrator, install the driver, restart Windows and reopen VoxGo.",
+    "ja": "Windows 版を展開して、環境に合うインストーラーを管理者として実行します。ドライバーを導入して PC を再起動し、VoxGo を開きます。",
+    "ko": "Windows용 파일을 내려받아 압축을 풀고 시스템에 맞는 설치 파일을 관리자 권한으로 실행하세요. 드라이버를 설치하고 PC를 재시작한 뒤 VoxGo를 여세요.",
+    "ru": "Скачайте и распакуйте архив для Windows. Запустите подходящий установщик от имени администратора, установите драйвер, перезагрузите ПК и откройте VoxGo."
+  },
+  "cable2": {
+    "zh-CN": "以只翻译队友为例，在 Discord「语音和视频」中把输出设备选为 CABLE Input，游戏和 Windows 默认输出仍用耳机。游戏有独立语音输出时，也可以只改语音那一项。要采集整个电脑的声音，才将 Windows 默认输出改为 CABLE Input。",
+    "en": "For teammates only, set Discord’s output under Voice & Video to CABLE Input. Keep the game and Windows on headphones. If the game has a separate voice output, change just that. Set Windows default output to CABLE Input only for all system audio.",
+    "ja": "仲間の声だけなら Discord の「音声・ビデオ」で出力を CABLE Input にし、ゲームと Windows の出力はイヤホンのままにします。ゲームに通話専用の出力があればそこだけ変更します。PC 全体の音を取り込む場合のみ Windows の既定の出力も CABLE Input にします。",
+    "ko": "팀원만 번역하려면 Discord의 음성 및 비디오에서 출력 장치를 CABLE Input으로 바꾸고 게임과 Windows 기본 출력은 헤드폰으로 둡니다. 게임에 별도 음성 출력이 있으면 그것만 바꾸세요. PC 전체 소리가 필요할 때만 Windows 기본 출력을 CABLE Input으로 바꾸세요.",
+    "ru": "Для перевода только команды выберите CABLE Input как выход в разделе Discord «Голос и видео». Оставьте наушники для игры и Windows. Если у игры отдельный выход голосового чата, переключите только его. Для всего звука ПК выберите CABLE Input как выход Windows по умолчанию."
+  },
+  "cable3": {
+    "zh-CN": "按 Win + R，输入 mmsys.cpl 并回车。打开「录制 → CABLE Output → 属性 → 侦听」，勾选「侦听此设备」，在「通过此设备播放」中指定真实耳机或扬声器，点击「应用」。不要选回 CABLE Input，以免产生回声。",
+    "en": "Press Win + R, enter mmsys.cpl and press Enter. Open Recording → CABLE Output → Properties → Listen. Check Listen to this device. Under Playback through this device, select your physical headphones or speakers and click Apply. Avoid CABLE Input to prevent feedback.",
+    "ja": "Win + R で mmsys.cpl を実行し、「録音 → CABLE Output → プロパティ → 聴く」を開きます。「このデバイスを聴く」をオンにして実際のイヤホンやスピーカーを選び、適用します。音のループを防ぐため CABLE Input は選ばないでください。",
+    "ko": "Win + R에서 mmsys.cpl을 실행하고 녹음 → CABLE Output → 속성 → 수신 대기를 여세요. ‘이 장치로 듣기’를 켜고 실제 헤드폰이나 스피커를 선택한 후 적용하세요. 소리가 반복되지 않도록 CABLE Input은 선택하지 마세요.",
+    "ru": "Нажмите Win + R, введите mmsys.cpl и нажмите Enter. Откройте «Запись → CABLE Output → Свойства → Прослушать». Включите прослушивание с этого устройства, выберите физические наушники или колонки и нажмите «Применить». Не выбирайте CABLE Input во избежание обратной связи."
+  },
+  "cable4": {
+    "zh-CN": "在「设置 → 语音」切回「系统声音 / 输入设备」，选「输入设备」下的 CABLE Output，再点「测试音频」。播放一句队友语音，确认耳机能听见、音量条会跳动。结束测试后再播放下一句，检查字幕。",
+    "en": "Under Settings → Speech, switch to system audio / input devices, choose CABLE Output as an input and click Test Audio. Play a teammate’s voice. Check that you hear it and the meter moves. End the test and play another line to check subtitles.",
+    "ja": "「設定 → 音声」でシステム音声・入力デバイスに戻し、入力の CABLE Output を選びます。音声テストで仲間の声が聞こえ、メーターが動くことを確認します。テストを終了し、次の発話で字幕を確認します。",
+    "ko": "설정 → 음성에서 시스템 소리 / 입력 장치로 돌아가 CABLE Output을 입력으로 선택하고 오디오 테스트를 누르세요. 팀원 목소리가 들리고 음량 표시가 움직이면 테스트를 끝내고 다음 대사의 자막을 확인하세요.",
+    "ru": "В настройках речи выберите системный звук и устройства ввода. Укажите вход CABLE Output и запустите проверку звука. Убедитесь, что слышите голос и индикатор движется. Завершите тест и проверьте субтитры на следующей реплике."
+  }
+}

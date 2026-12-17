@@ -39,6 +39,96 @@ class WebsiteLocalizationTests(unittest.TestCase):
     def test_committed_generated_pages_are_current_without_writing(self):
         self.assertEqual(website.build(root=ROOT, check=True), [])
 
+    def test_guide_routes_and_chapters_are_local_for_each_language(self):
+        urls = {lang: website.SITE + path + 'guide/' for lang, path in website.HOME_PATHS.items()}
+        for lang, path in website.HOME_PATHS.items():
+            with self.subTest(lang=lang):
+                folder = ROOT / 'docs' / path.lstrip('/')
+                home = Tags((folder / 'index.html').read_text('utf-8'))
+                links = [a['href'] for a in home.select('a') if 'guide' in a.get('href', '')]
+                base = path + 'guide/'
+                self.assertGreaterEqual(links.count(base), 2)
+                for part in ('#install', '#setup', '#api', '#model-picks', '#offline', '#no-subtitles', '#virtual-audio'):
+                    self.assertIn(base + part, links)
+                guide = Tags((folder / 'guide/index.html').read_text('utf-8'))
+                self.assertEqual(guide.select('html')[0]['lang'], lang)
+                self.assertEqual(guide.select('link', rel='canonical')[0]['href'], urls[lang])
+                self.assertEqual({a['hreflang']: a['href'] for a in guide.select('link', rel='alternate')},
+                                 {**urls, 'x-default': urls['zh-CN']})
+                self.assertEqual({a['hreflang']: a['href'] for a in guide.select('a') if 'hreflang' in a},
+                                 {code: base + 'guide/' for code, base in website.HOME_PATHS.items()})
+                ids = [attrs['id'] for _, attrs in guide.tags if 'id' in attrs]
+                self.assertEqual(len(ids), len(set(ids)))
+                for link in links:
+                    self.assertTrue(link.startswith(base), link)
+                    if '#' in link:
+                        self.assertIn(link.split('#')[1], ids)
+                targets = {a['href'] for a in guide.select('a')}
+                self.assertIn(path + '#download', targets)
+                self.assertTrue(home.select('section', id='download'))
+                self.assertFalse(any('github.com' in href for href in targets))
+                for href in targets:
+                    if href.startswith('#'):
+                        self.assertIn(href[1:], ids)
+                for chapter in ('install', 'setup', 'api', 'offline', 'audio', 'keys',
+                                'phone', 'performance', 'updates', 'help'):
+                    self.assertTrue(guide.select('section', id=chapter))
+                    self.assertIn('#' + chapter, targets)
+                for image in guide.select('img'):
+                    src = image['src']
+                    self.assertTrue(src.startswith((path + 'screens/', '/assets/')), src)
+                    self.assertTrue((ROOT / 'docs' / src.lstrip('/')).is_file(), src)
+
+    def test_api_guide_shows_current_public_defaults_without_accepting_keys(self):
+        translation = json.loads((ROOT / 'config.example.json').read_text('utf-8'))['translation']
+        for rel, source in website.build_guides().items():
+            with self.subTest(page=rel):
+                guide = Tags(source)
+                self.assertFalse(guide.select('input') or guide.select('form') or guide.select('textarea'))
+                self.assertTrue(guide.select('a', href='https://cloud.siliconflow.cn/i/iA6DF2nP'))
+                defaults = source.split('<dl class="values">')[1].split('</dl>')[0]
+                self.assertEqual(re.findall(r'<code [^>]*>(.*?)</code>', defaults),
+                                 [translation['model'], translation['endpoint']])
+                self.assertTrue(guide.select('details', id='api-errors'))
+
+    def test_guide_model_examples_and_official_channels(self):
+        providers = [
+            ('https://platform.openai.com/api-keys',
+             'https://api.openai.com/v1/chat/completions'),
+            ('https://platform.deepseek.com/api_keys',
+             'https://api.deepseek.com/chat/completions'),
+            ('https://bailian.console.aliyun.com/cn-beijing/settings/api-key',
+             'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'),
+            ('https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
+             'https://open.bigmodel.cn/api/paas/v4/chat/completions'),
+            ('https://docs.ollama.com/api/openai-compatibility',
+             'http://127.0.0.1:11434/v1/chat/completions'),
+        ]
+        for rel, source in website.build_guides().items():
+            with self.subTest(page=rel):
+                guide = Tags(source)
+                self.assertTrue(guide.select('a', href='#providers'))
+                self.assertTrue(guide.select('a', href='https://cloud.siliconflow.cn/models'))
+                catalog = source.split('id="model-picks"')[1].split('id="providers"')[0]
+                examples = re.findall(r'<code data-copy="[^"]+">([^<]+)</code>', catalog)
+                for model in ('tencent/Hunyuan-MT-7B', 'Qwen/Qwen3-8B', 'deepseek-ai/DeepSeek-V4.1-Flash',
+                              'Qwen/Qwen3-30B-A3B-Instruct-2507'):
+                    self.assertIn(model, examples)
+                for url, endpoint in providers:
+                    self.assertTrue(guide.select('a', href=url))
+                    row = source.split(url)[1].split('</dd>')[0]
+                    self.assertEqual(re.findall(r'<code data-copy="[^"]+">([^<]+)</code>', row), [endpoint])
+
+    def test_guide_virtual_audio_route_and_monitoring(self):
+        for rel, source in website.build_guides().items():
+            with self.subTest(page=rel):
+                guide = Tags(source)
+                self.assertTrue(guide.select('a', href='https://vb-audio.com/Cable/'))
+                self.assertTrue(guide.select('a', href='#virtual-audio'))
+                route = source.split('class="cable-route"')[1].split('<ol')[0]
+                self.assertEqual(re.findall(r'<strong>(.*?)</strong>', route), ['CABLE Input', 'CABLE Output'])
+                self.assertIn('mmsys.cpl', source)
+
     def test_five_pages_have_self_canonical_and_identical_reciprocal_hreflang(self):
         expected = {**{code: website.SITE + path for code, path in website.HOME_PATHS.items()}, 'x-default': website.SITE + '/'}
         descriptions, titles = set(), set()
@@ -194,6 +284,7 @@ class WebsiteLocalizationTests(unittest.TestCase):
             ns = {'s': 'http://www.sitemaps.org/schemas/sitemap/0.9'}
             urls = {e.text for e in ET.fromstring(sitemap).findall('s:url/s:loc', ns)}
             self.assertTrue({website.SITE + path for path in website.HOME_PATHS.values()} <= urls)
+            self.assertTrue({website.SITE + path + 'guide/' for path in website.HOME_PATHS.values()} <= urls)
             self.assertNotIn('https://voxgo.cn/changelog/v0.6.0/', urls)
             self.assertIn('<lastmod>2026-10-06</lastmod>', sitemap)
 

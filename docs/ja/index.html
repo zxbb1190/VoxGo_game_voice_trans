@@ -85,7 +85,7 @@ var _hmt = _hmt || [];
   <div class="wrap bar">
     <a href="#top" class="brand"><img src="/assets/logo-op.png" width="37" height="37" alt="">VoxGo</a>
     <nav id="nav" aria-label="メインナビゲーション">
-      <a href="#story">機能</a><a href="#languages">対応言語</a><a href="#download">ダウンロード</a><a href="#faq">よくある質問</a><a href="/changelog/">更新履歴 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a>
+      <a href="#story">機能</a><a href="#languages">対応言語</a><a href="#download">ダウンロード</a><a href="/ja/guide/">使い方</a><a href="#faq">よくある質問</a><a href="/changelog/">更新履歴 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a>
     </nav>
     <div class="utility">
       <a class="github" aria-label="GitHub の VoxGo" href="https://github.com/zxbb1190/VoxGo_game_voice_trans"><svg class="icon github" aria-hidden="true"><use href="#github"/></svg><span>GitHub</span></a>
@@ -188,7 +188,7 @@ var _hmt = _hmt || [];
   </div>
   <div class="edition"><h3>Full</h3><p>多言語対応の Whisper モデルが付属し、初回起動時の待ち時間を短縮できます。</p><a class="link" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.1/VoxGo-v0.7.1-full.zip">Full を入手 <svg class="icon get" aria-hidden="true"><use href="#get"/></svg></a></div>
   <div class="edition"><h3>Full-CUDA</h3><p>NVIDIA GPU 向けに多言語モデルと CUDA ランタイムを同梱しています。</p><a class="link" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.1/VoxGo-v0.7.1-full-cuda.zip">Full-CUDA を入手 <svg class="icon get" aria-hidden="true"><use href="#get"/></svg></a></div>
-  <p class="after">英語と中国語のオフライン翻訳には、設定から翻訳モデルを別途ダウンロードしてください。<a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/latest">ファイルとチェックサム <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></p>
+  <p class="after">英語と中国語のオフライン翻訳には、設定から翻訳モデルを別途ダウンロードしてください。<a href="/ja/guide/#install">導入と初期設定 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a><a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/latest">ファイルとチェックサム <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></p>
   <details id="patch-notes">
     <summary>最近の更新 <svg class="icon down" aria-hidden="true"><use href="#down"/></svg></summary>
     <!-- CHANGELOG_HOME_START -->
@@ -197,14 +197,15 @@ var _hmt = _hmt || [];
   </details>
 </section>
 <section class="wrap block faq" id="faq">
- <div><h2>よくある質問</h2><a class="link" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/blob/main/docs/en/guide.md">使い方を見る（英語） <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></div>
+ <div><h2>よくある質問</h2><a class="link" href="/ja/guide/">使い方を詳しく見る <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></div>
  <div class="questions">
- <details id="steps"><summary>ダウンロード後、字幕を表示するには？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>ZIP を展開し、VoxGo.exe を起動します。初期設定で翻訳方法を選んでテストし、ヘッドセット、スピーカー、またはアプリを選びます。音声を流してメーターが動くことを確認します。モデルの準備ができたら字幕ウィンドウで言語を選び、次のセリフを再生してください。</p></details>
- <details><summary>API キーは必要ですか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>英語と中国語は音声認識モデルと OPUS を用意すればキーなしでオフライン翻訳できます。オンライン翻訳では OpenAI 互換 API または Google Cloud Translation Basic v2 を設定します。サービスにより料金がかかります。</p></details>
- <details><summary>音は聞こえるのに字幕が出ないのはなぜですか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>設定のヘルプから音声をテストし、ゲームと VoxGo の出力先が一致しているか確認してください。排他フルスクリーンで字幕が隠れる場合は、ボーダーレス表示かスマホ字幕をお試しください。</p></details>
- <details><summary>Discord の仲間の声だけ翻訳できますか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>Windows 11 で Discord のボイスチャンネルに参加し、VoxGo 左上の音源メニューで Discord を選びます。ゲームのセリフを翻訳するにはゲームに切り替えます。システム音声では同じ出力先の他の音も取り込みます。</p></details>
- <details><summary>リアルタイム字幕が遅れたり抜けたりするのはなぜですか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>VoxGo は PC 上の Whisper で音声を認識してから翻訳します。処理時間は PC の性能や発話の間、回線、翻訳サービスによって変わります。短い掛け声やアクセント、声の重なりで誤認識することがあります。処理時間はヘルプで確認できます。</p></details>
- <details id="safety"><summary>マイクの音声を取得したり、音声を送信したりしますか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>初期設定では PC の再生音を取得します。音声認識は PC 内で行い、オンライン翻訳では認識した文字を指定のサービスに送信します。基本統計は常に有効で、詳細統計はオフにできます。どちらにも音声、字幕、API キーは含まれません。</p></details>
+ <details id="steps"><summary>ダウンロード後、字幕を表示するには？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>ZIP を展開し、VoxGo.exe を起動します。初期設定で翻訳方法を選んでテストし、ヘッドセット、スピーカー、またはアプリを選びます。音声を流してメーターが動くことを確認します。モデルの準備ができたら字幕ウィンドウで言語を選び、次のセリフを再生してください。 <a href="/ja/guide/#setup">初回起動の手順 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details><summary>API キーは必要ですか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>英語と中国語は音声認識モデルと OPUS を用意すればキーなしでオフライン翻訳できます。オンライン翻訳では OpenAI 互換 API または Google Cloud Translation Basic v2 を設定します。サービスにより料金がかかります。 <a href="/ja/guide/#offline">オフライン翻訳の設定 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details id="api-key"><summary>API キーの取得と入力方法は？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>SiliconFlow 中国版の管理画面でキーを作成します。VoxGo の「設定 → 翻訳」で OpenAI 互換を選び、キーを貼り付けます。既定のモデルと URL のまま翻訳テストを実行します。 <a href="/ja/guide/#api">画像で設定手順を見る <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a> <a href="/ja/guide/#model-picks">おすすめモデルと公式サイト <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details><summary>音は聞こえるのに字幕が出ないのはなぜですか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>設定のヘルプから音声をテストし、ゲームと VoxGo の出力先が一致しているか確認してください。排他フルスクリーンで字幕が隠れる場合は、ボーダーレス表示かスマホ字幕をお試しください。 <a href="/ja/guide/#no-subtitles">字幕が出ないとき <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a> <a href="/ja/guide/#virtual-audio">仮想オーディオの設定 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details><summary>Discord の仲間の声だけ翻訳できますか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>Windows 11 で Discord のボイスチャンネルに参加し、VoxGo 左上の音源メニューで Discord を選びます。ゲームのセリフを翻訳するにはゲームに切り替えます。システム音声では同じ出力先の他の音も取り込みます。 <a href="/ja/guide/#audio">音声入力を選ぶ <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details><summary>リアルタイム字幕が遅れたり抜けたりするのはなぜですか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>VoxGo は PC 上の Whisper で音声を認識してから翻訳します。処理時間は PC の性能や発話の間、回線、翻訳サービスによって変わります。短い掛け声やアクセント、声の重なりで誤認識することがあります。処理時間はヘルプで確認できます。 <a href="/ja/guide/#performance">音声認識の調整 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details id="safety"><summary>マイクの音声を取得したり、音声を送信したりしますか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>初期設定では PC の再生音を取得します。音声認識は PC 内で行い、オンライン翻訳では認識した文字を指定のサービスに送信します。基本統計は常に有効で、詳細統計はオフにできます。どちらにも音声、字幕、API キーは含まれません。 <a href="/ja/guide/#updates">プライバシーについて <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
  <details><summary>自分のゲームでも使えますか？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>Windows の再生デバイスや指定アプリから音声を取得できるゲームでお試しください。VoxGo はゲームにコードを注入せず、独立したウィンドウに字幕を表示します。全画面表示の方式や音声経路によって動作が異なります。</p></details>
  </div>
 </section>

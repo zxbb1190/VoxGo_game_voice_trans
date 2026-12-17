@@ -84,7 +84,7 @@ var _hmt = _hmt || [];
   <div class="wrap bar">
     <a href="#top" class="brand"><img src="/assets/logo-op.png" width="37" height="37" alt="">VoxGo</a>
     <nav id="nav" aria-label="首页导航">
-      <a href="#story">功能介绍</a><a href="#languages">语言支持</a><a href="#download">下载</a><a href="#faq">常见问题</a><a href="/changelog/">更新日志 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a>
+      <a href="#story">功能介绍</a><a href="#languages">语言支持</a><a href="#download">下载</a><a href="/guide/">使用教程</a><a href="#faq">常见问题</a><a href="/changelog/">更新日志 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a>
     </nav>
     <div class="utility">
       <a class="github" aria-label="GitHub 项目主页" href="https://github.com/zxbb1190/VoxGo_game_voice_trans"><svg class="icon github" aria-hidden="true"><use href="#github"/></svg><span>GitHub</span></a>
@@ -187,7 +187,7 @@ var _hmt = _hmt || [];
   </div>
   <div class="edition"><h3>Full</h3><p>已包含 Whisper 通用识别模型，减少首次启动等待。</p><a class="link" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.1/VoxGo-v0.7.1-full.zip">下载 Full <svg class="icon get" aria-hidden="true"><use href="#get"/></svg></a></div>
   <div class="edition"><h3>Full-CUDA</h3><p>包含通用识别模型和 CUDA 运行库，适合 NVIDIA 显卡用户。</p><a class="link" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.1/VoxGo-v0.7.1-full-cuda.zip">下载 Full-CUDA <svg class="icon get" aria-hidden="true"><use href="#get"/></svg></a></div>
-  <p class="after">如需英中离线翻译，请在设置中另行下载翻译模型。<a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/latest">全部文件与校验信息 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></p>
+  <p class="after">如需英中离线翻译，请在设置中另行下载翻译模型。<a href="/guide/#install">安装与首次设置 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a><a href="https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/latest">全部文件与校验信息 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></p>
   <details id="patch-notes">
     <summary>最近更新 <svg class="icon down" aria-hidden="true"><use href="#down"/></svg></summary>
     <!-- CHANGELOG_HOME_START -->
@@ -196,14 +196,15 @@ var _hmt = _hmt || [];
   </details>
 </section>
 <section class="wrap block faq" id="faq">
- <div><h2>常见问题</h2><a class="link" href="https://github.com/zxbb1190/VoxGo_game_voice_trans/blob/main/docs/guide.md">查看完整使用指南 <svg class="icon out" aria-hidden="true"><use href="#out"/></svg></a></div>
+ <div><h2>常见问题</h2><a class="link" href="/guide/">查看完整使用教程 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></div>
  <div class="questions">
- <details id="steps"><summary>下载后，怎样看到第一句字幕？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>解压压缩包，打开 VoxGo.exe。按向导选择翻译方式，准备好模型并测试翻译。在向导里选中耳机、扬声器或指定应用，再播放一段对白，确认音量条在动。完成向导后，在浮窗选择原文和译文语言，播放下一句。</p></details>
- <details><summary>必须有 API Key 吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>英中双向可选本地离线翻译。准备好识别模型和 OPUS 翻译模型后，无需联网或密钥。在线翻译需要自行配置 OpenAI 兼容接口或 Google Cloud Translation Basic v2，服务商可能会收费。</p></details>
- <details><summary>游戏有声音，为什么看不到字幕？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>先在「设置 → 帮助与反馈 → 自动检测」测试音频，确认游戏输出和 VoxGo 选中的是同一个设备。独占全屏有时会遮挡浮窗，可以试试无边框窗口，或在手机上看字幕。</p></details>
- <details><summary>能只翻译 Discord 队友的语音吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>可以。在 Windows 11 上先打开 Discord 并加入语音频道，再从 VoxGo 浮窗左上角的音源菜单选中 Discord。想翻译游戏剧情时，切回游戏进程。选择系统声音则会采集同一设备上的其他声音。</p></details>
- <details><summary>为什么实时字幕有时会延迟或漏词？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>VoxGo 先在本机用 Whisper 识别语音，再翻译文字。电脑性能、语音停顿、网络和翻译服务都会影响延迟。短报点、口音和多人同时说话时可能漏词或误译。可在「帮助与反馈」中查看各阶段耗时。</p></details>
- <details id="safety"><summary>会采集我的麦克风或上传语音吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>默认采集电脑正在播放的声音。语音在电脑上识别，在线翻译会把识别出的文字发给你配置的服务商。基础使用统计始终开启，详细统计可关闭，两者均不上传语音、字幕或 API Key。</p></details>
+ <details id="steps"><summary>下载后，怎样看到第一句字幕？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>解压压缩包，打开 VoxGo.exe。按向导选择翻译方式，准备好模型并测试翻译。在向导里选中耳机、扬声器或指定应用，再播放一段对白，确认音量条在动。完成向导后，在浮窗选择原文和译文语言，播放下一句。 <a href="/guide/#setup">首次启动图解 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details><summary>必须有 API Key 吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>英中双向可选本地离线翻译。准备好识别模型和 OPUS 翻译模型后，无需联网或密钥。在线翻译需要自行配置 OpenAI 兼容接口或 Google Cloud Translation Basic v2，服务商可能会收费。 <a href="/guide/#offline">设置离线翻译 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details id="api-key"><summary>在线翻译的 API Key 去哪里申请，怎么填？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>默认使用硅基流动中国站。在它的控制台新建 API 密钥，打开 VoxGo 的「设置 → 翻译」，选择「OpenAI 兼容」，粘贴密钥，保留默认模型名和兼容地址，点击「测试翻译」。 <a href="/guide/#api">查看图文配置步骤 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a> <a href="/guide/#model-picks">模型推荐与官方入口 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details><summary>游戏有声音，为什么看不到字幕？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>先在「设置 → 帮助与反馈 → 自动检测」测试音频，确认游戏输出和 VoxGo 选中的是同一个设备。独占全屏有时会遮挡浮窗，可以试试无边框窗口，或在手机上看字幕。 <a href="/guide/#no-subtitles">排查字幕问题 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a> <a href="/guide/#virtual-audio">虚拟声卡设置 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details><summary>能只翻译 Discord 队友的语音吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>可以。在 Windows 11 上先打开 Discord 并加入语音频道，再从 VoxGo 浮窗左上角的音源菜单选中 Discord。想翻译游戏剧情时，切回游戏进程。选择系统声音则会采集同一设备上的其他声音。 <a href="/guide/#audio">查看音源设置 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details><summary>为什么实时字幕有时会延迟或漏词？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>VoxGo 先在本机用 Whisper 识别语音，再翻译文字。电脑性能、语音停顿、网络和翻译服务都会影响延迟。短报点、口音和多人同时说话时可能漏词或误译。可在「帮助与反馈」中查看各阶段耗时。 <a href="/guide/#performance">调整识别与性能 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
+ <details id="safety"><summary>会采集我的麦克风或上传语音吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>默认采集电脑正在播放的声音。语音在电脑上识别，在线翻译会把识别出的文字发给你配置的服务商。基础使用统计始终开启，详细统计可关闭，两者均不上传语音、字幕或 API Key。 <a href="/guide/#updates">查看隐私说明 <svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></p></details>
  <details><summary>支持我玩的游戏吗？<svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary><p>能从 Windows 播放设备或指定应用采集到的语音都可以尝试。VoxGo 是独立桌面程序，通过置顶浮窗显示字幕，不向游戏进程注入代码。不同游戏的全屏方式和音频路由会影响使用效果。</p></details>
  </div>
 </section>
