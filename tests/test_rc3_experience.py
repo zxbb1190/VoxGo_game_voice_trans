@@ -135,6 +135,31 @@ class HistoryAndStatusTests(unittest.TestCase):
         self.assertEqual(panel.stages[-1][2].text(), '1200 ms')
         self.assertIn('翻译服务', panel.note.text())
 
+    def test_fast_two_sentence_option_and_timing_details(self):
+        overlay = self.overlay
+        overlay.audio_config.latency_mode = "fast"
+        overlay.translation_config.max_concurrent_requests = 1
+        overlay.show_settings()
+        dialog = overlay._settings_dialog
+        toggle = dialog.parallel_subtitles
+        self.assertFalse(toggle.isHidden())
+        self.assertFalse(toggle.isChecked())
+        toggle.click()
+        self.assertEqual(dialog.translation_config.max_concurrent_requests, 2)
+        self.assertEqual(overlay.translation_config.max_concurrent_requests, 2)
+        dialog.model_input.setText("private-provider")
+        dialog.model_input.editingFinished.emit()
+        self.assertTrue(toggle.isHidden())
+        dialog.model_input.setText("Qwen/Qwen3-30B-A3B-Instruct-2507")
+        dialog.model_input.editingFinished.emit()
+        self.assertFalse(toggle.isHidden())
+        toggle.click()
+        self.assertEqual(dialog.translation_config.max_concurrent_requests, 1)
+        self.stats.update(voice_to_paint_count=1, first_content_ms=1600, translation_queue_ms=710)
+        dialog.performance_panel.refresh()
+        self.assertIn("1600 ms", dialog.performance_panel.note.text())
+        self.assertIn("710 ms", dialog.performance_panel.note.text())
+
     def test_probe_shows_mode_direction_and_discards_stale_result(self):
         self.overlay.show_settings()
         dialog = self.overlay._settings_dialog

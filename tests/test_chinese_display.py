@@ -73,7 +73,7 @@ class ChineseDisplayTests(unittest.TestCase):
         event=TranslationReady(raw,translation,'zh','en','display',1)
         app._handle_translation_ready(event)
         app._overlay.update_translation.assert_called_once_with('display',translation,copyable=True)
-        app._broadcast_to_mobile.assert_called_once_with('这并不是告别。',translation)
+        app._broadcast_to_mobile.assert_called_once_with('这并不是告别。',translation,'display')
         self.assertEqual(event.original,raw)
         self.assertEqual(event.translated,translation)
 

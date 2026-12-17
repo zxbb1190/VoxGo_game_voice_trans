@@ -35,6 +35,8 @@ class TranslationConfig:
     proxy_mode: str = "system"
     proxy_host: str = "127.0.0.1"
     proxy_port: int = 7890
+    subtitle_prompt: str = "v1"
+    incremental_subtitles: bool = True
 
 
 @dataclass

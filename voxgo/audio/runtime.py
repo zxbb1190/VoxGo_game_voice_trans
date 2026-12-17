@@ -3,6 +3,7 @@
 import queue
 import os
 import threading
+import time
 from dataclasses import replace
 
 from loguru import logger
@@ -40,8 +41,16 @@ class AudioRuntime:
         self._on_source_lost = on_source_lost
         self.last_error = ""
         self.capture = None
+        self._discard_before = 0.0
         self._lock = threading.RLock()
         self._io_lock = threading.Lock()
+        # This lock only protects jobs. Device calls must never hold it.
+        self._job_lock = threading.Lock()
+        self._device_thread = None
+        self._device_generation = 0
+        self._open_job = None
+        self._list_job = None
+        self._opening = False
         self._recovery_thread = None
         self._process_thread = None
         self.process_state = ""
@@ -107,22 +116,82 @@ class AudioRuntime:
             raise
         return capture
 
-    def start(self, notice_title: str = "音频捕获已启动", reuse_noise_gate: bool = False):
+    def request_start(self, title, reuse_noise_gate, on_error):
+        snapshot = replace(self._config_getter().audio)
+        with self._job_lock:
+            if self._stopped:
+                return
+            self._recovery_cancel.set()
+            self._default_watch_stop.set()
+            self._device_generation += 1
+            self._opening = True
+            self._open_job = (self._device_generation, snapshot, title, reuse_noise_gate, on_error)
+            self._ensure_device_thread()
+
+    def request_devices(self, on_ready):
+        with self._job_lock:
+            if not self._stopped:
+                self._list_job = on_ready
+                self._ensure_device_thread()
+
+    def _ensure_device_thread(self):
+        if self._device_thread is None:
+            self._device_thread = threading.Thread(
+                target=self._device_worker, name="audio-device-io", daemon=True)
+            self._device_thread.start()
+
+    def _device_worker(self):
+        while True:
+            with self._job_lock:
+                if self._stopped or not (self._open_job or self._list_job):
+                    self._device_thread = None
+                    return
+                job, self._open_job = self._open_job, None
+                if job is None:
+                    ready, self._list_job = self._list_job, None
+            try:
+                if job is None:
+                    with self._io_lock:
+                        devices = self.list_devices() if not self._stopped else []
+                    if not self._stopped:
+                        ready(devices)
+                    continue
+                generation, audio, title, reuse, on_error = job
+                try:
+                    self.start(title, reuse, audio=audio, generation=generation)
+                except Exception as exc:
+                    if self._current(generation):
+                        on_error(exc)
+                finally:
+                    with self._job_lock:
+                        if generation == self._device_generation:
+                            self._opening = False
+            except Exception as exc:
+                logger.warning("Audio device notification failed: {}", type(exc).__name__)
+
+    def _current(self, generation):
+        return generation is None or (not self._stopped and generation == self._device_generation)
+
+    def start(self, notice_title: str = "音频捕获已启动", reuse_noise_gate: bool = False,
+              *, audio=None, generation=None):
         # Cancel before waiting for an in-flight device open. All PortAudio
         # stop/open calls are serialized, including a manual settings restart.
         self._recovery_cancel.set()
         with self._io_lock, self._lock:
-            self._stopped = False
+            if not self._current(generation):
+                return
+            if generation is None:
+                self._stopped = False
             self.last_error = ""
             self.process_state = ""
             self._default_watch_stop.set()
             # A manual settings change supersedes an in-flight recovery.
             self._recovery_cancel = threading.Event()
-            config = self._config_getter()
+            audio = audio if audio is not None else self._config_getter().audio
             self._follow_default = not any((
-                config.audio.input_device_id,
-                config.audio.input_device_name,
-                config.audio.input_device_index is not None,
+                audio.input_device_id,
+                audio.input_device_name,
+                audio.input_device_index is not None,
             ))
             self._prefer_default_once = False
             self._observed_default_id = ""
@@ -136,16 +205,20 @@ class AudioRuntime:
                     previous_noise_gate = self.capture.current_noise_gate()
                 self._dispose_capture()
             if previous_noise_gate and previous_noise_gate[2]:
-                config.audio.initial_noise_floor_dbfs = previous_noise_gate[0]
-                config.audio.initial_energy_threshold_dbfs = min(
+                audio.initial_noise_floor_dbfs = previous_noise_gate[0]
+                audio.initial_energy_threshold_dbfs = min(
                     float(previous_noise_gate[1]), SAFE_MAX_SPEECH_THRESHOLD_DBFS,
                 )
             else:
-                config.audio.initial_noise_floor_dbfs = None
-                config.audio.initial_energy_threshold_dbfs = None
+                audio.initial_noise_floor_dbfs = None
+                audio.initial_energy_threshold_dbfs = None
             try:
-                self.capture = self._make_capture(config.audio)
+                if not self._current(generation):
+                    return
+                opened = self._make_capture(audio)
             except Exception as exc:
+                if not self._current(generation):
+                    return
                 self._needs_recovery = True
                 self._ensure_default_watch()
                 self._schedule_recovery(exc)
@@ -153,6 +226,10 @@ class AudioRuntime:
                 if isinstance(exc, ProcessUnavailable) and self.process_state == "waiting":
                     return
                 raise
+            if not self._current(generation):
+                opened.stop()
+                return
+            self.capture = opened
             self._needs_recovery = False
             self._preferred_device = dict(self.capture.selected_device or {})
             self._ensure_default_watch()
@@ -352,6 +429,11 @@ class AudioRuntime:
 
     def stop(self):
         self.cancel_recovery()
+        worker = self._device_thread
+        if worker and worker is not threading.current_thread():
+            worker.join(timeout=3)
+            if worker.is_alive():
+                raise RuntimeError("audio device worker is still stopping")
         if not self._io_lock.acquire(timeout=2):
             raise RuntimeError("audio recovery did not release device I/O")
         try:
@@ -370,7 +452,11 @@ class AudioRuntime:
 
     def cancel_recovery(self):
         """Immediately prevent a pending attempt from opening a new stream."""
-        self._stopped = True
+        with self._job_lock:
+            self._stopped = True
+            self._device_generation += 1
+            self._open_job = self._list_job = None
+            self._opening = False
         self._needs_recovery = False
         self._recovery_cancel.set()
         self._default_watch_stop.set()
@@ -476,6 +562,9 @@ class AudioRuntime:
             self._schedule_recovery("default output changed")
 
     def clear_pending_audio(self) -> int:
+        # Publish the boundary even when a device watcher owns the capture lock.
+        # The next consumer must apply it before any pending PCM reaches VAD.
+        self._discard_before = time.perf_counter_ns()
         if not self._lock.acquire(blocking=False):
             return 0
         try:
@@ -487,7 +576,7 @@ class AudioRuntime:
 
     def process_tick(self, running: bool, paused: bool):
         self._flush_notices()
-        if not running or self._stopped:
+        if not running or self._stopped or self._opening:
             return
         if paused:
             self.clear_pending_audio()
@@ -502,6 +591,8 @@ class AudioRuntime:
                 error = capture.health_error() if hasattr(capture, "health_error") else None
                 if error is None:
                     try:
+                        if self._discard_before and hasattr(capture, "discard_before"):
+                            capture.discard_before(self._discard_before)
                         capture.process_audio()
                     except Exception as exc:
                         logger.warning("音频捕获处理异常: {}", exc)

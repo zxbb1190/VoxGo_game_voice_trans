@@ -68,7 +68,8 @@ def run(output, seconds):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
             while not capture._audio_queue.empty():
-                chunks.append(capture._audio_queue.get_nowait())
+                block = capture._audio_queue.get_nowait()
+                chunks.append(block[0] if isinstance(block, tuple) else block)
             time.sleep(0.03)
         samples = np.frombuffer(b"".join(chunks), dtype=np.int16).astype(float)
         samples = samples[int(44100):]  # allow the rendering sessions to start

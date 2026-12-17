@@ -362,7 +362,11 @@ class QrCodeWidget(QWidget):
 
     def set_text(self, text: str):
         self._text = text
-        self.setToolTip(text)
+        # Mobile invitations contain a credential. Never expose a text tooltip.
+        if not text:
+            self._pixmap = self._matrix = None
+            self.update()
+            return
         self._pixmap = self._make_library_pixmap(text)
         try:
             self._matrix = QrCodeGenerator.encode(text)
@@ -406,7 +410,7 @@ class QrCodeWidget(QWidget):
 
         if not self._matrix:
             painter.setPen(QColor("#111111"))
-            painter.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, self._text)
+            painter.drawText(self.rect(), Qt.AlignCenter, "—")
             return
 
         quiet = 4

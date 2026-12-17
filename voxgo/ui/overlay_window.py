@@ -4,7 +4,6 @@
 """
 
 import ctypes
-import socket
 import sys
 import time
 from collections import deque
@@ -58,7 +57,7 @@ from voxgo.ui.theme import MINT, MUTED, add_chevrons
 from voxgo.ui.audio_source import AudioSourceButton
 from voxgo.ui.overlay_handles import CinemaHandle, ResizeCorner
 from voxgo.ui.model_preparation_status import ModelPreparationStatus
-from voxgo.ui.qr_widget import QrCodeWidget
+from voxgo.ui.mobile_popup import MobilePopup
 from voxgo.ui.settings_dialog import SettingsDialog
 from voxgo.config.models import normalize_overlay_display
 from voxgo.ui.cinema_subtitles import CinemaSubtitles
@@ -85,6 +84,8 @@ class TranslationItem:
         self.item_id = item_id
         self.copyable = copyable
         self.presentation_counted = False
+        self.preview = ''
+        self.preview_counted = False
         self.original = original
         self.translated = translated
         self.fade_duration = max(1, fade_duration)
@@ -103,6 +104,7 @@ class TranslationItem:
 
 class ClassicSubtitleLabel(QLabel):
     subtitle_painted = pyqtSignal(object)
+    preview_painted = pyqtSignal(str)
     item = None
 
     def paintEvent(self, event):
@@ -116,6 +118,10 @@ class ClassicSubtitleLabel(QLabel):
             painter.setRenderHint(QPainter.Antialiasing)
             painter.drawRoundedRect(0, 3, 3, min(18, self.height() - 6), 1.5, 1.5)
             painter.end()
+        if (item and item.preview and not item.preview_counted and item.opacity > 0
+                and self.isVisible() and not self.window().isMinimized()):
+            item.preview_counted = True
+            self.preview_painted.emit(item.item_id)
         if item and not item.presentation_counted and item.copyable and item.opacity > 0 and self.isVisible():
             self.subtitle_painted.emit(item)
 
@@ -154,6 +160,7 @@ class GameOverlay(OverlayPresentation, QWidget):
     subtitle_presented = pyqtSignal(str)
     subtitle_mode_used = pyqtSignal(str)
     subtitle_first_paint = pyqtSignal(str)
+    subtitle_preview_paint = pyqtSignal(str)
     presentation_changed = pyqtSignal()
 
     def __init__(
@@ -182,6 +189,8 @@ class GameOverlay(OverlayPresentation, QWidget):
         on_pause_toggle_requested: Optional[Callable[[], None]] = None,
         on_shutdown_requested: Optional[Callable[[], None]] = None,
         on_overlay_updated: Optional[Callable[[str], None]] = None,
+        mobile_status=None,
+        mobile_action=None,
     ):
         super().__init__()
         self.config = config or OverlayConfig()
@@ -210,6 +219,8 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._get_last_latency_summary = get_last_latency_summary
         self._on_settings_changed = on_settings_changed
         self._on_audio_devices_refresh = on_audio_devices_refresh
+        self._mobile_status = mobile_status
+        self._mobile_action = mobile_action
         self._on_update_check_requested = on_update_check_requested
         self._on_update_version_ignored = on_update_version_ignored
         self._on_pause_toggle_requested = on_pause_toggle_requested
@@ -401,34 +412,11 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._cinema_handle = CinemaHandle(self)
         self._resize_corner = ResizeCorner(self)
 
-        self._qr_popup = QFrame(None)
-        self._qr_popup.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
-        self._qr_popup.setAttribute(Qt.WA_ShowWithoutActivating)
-        self._qr_popup.setObjectName("qrPopup")
-        self._qr_popup.setStyleSheet("""
-            QFrame#qrPopup { background:#17222e; border:1px solid #405365; border-radius:9px; }
-            QLabel#qrTitle { color:#eaf1f8; font-weight:600; }
-            QLabel#qrUrl { color:#c6d5e3; font-size:11px; }
-        """)
+        self._qr_popup = MobilePopup(self._mobile_status, self._mobile_action)
         self._qr_popup.installEventFilter(self)
-        qr_layout = QVBoxLayout()
-        qr_layout.setContentsMargins(8, 8, 8, 8)
-        qr_layout.setSpacing(6)
-        self._qr_popup.setLayout(qr_layout)
-        self._qr_widget = QrCodeWidget(parent=self._qr_popup)
-        self._qr_title = QLabel()
-        self._qr_title.setObjectName("qrTitle")
-        self._qr_title.setAlignment(Qt.AlignCenter)
-        self._qr_title.setWordWrap(True)
-        self._qr_url_label = QLabel()
-        self._qr_url_label.setObjectName("qrUrl")
-        self._qr_url_label.setAlignment(Qt.AlignCenter)
-        self._qr_url_label.setWordWrap(True)
-        qr_layout.addWidget(self._qr_title)
-        qr_layout.addWidget(self._qr_widget)
-        qr_layout.addWidget(self._qr_url_label)
-        self._qr_popup.hide()
-        self._setup_qr_code()
+        self._qr_popup.resized.connect(self._position_qr_popup)
+        self._qr_button.clicked.connect(self._show_qr_popup)
+        self._refresh_qr_title(self._ui_language())
 
         # 翻译内容容器
         self._scroll_area = QScrollArea()
@@ -461,6 +449,7 @@ class GameOverlay(OverlayPresentation, QWidget):
             row_layout.setContentsMargins(0, 0, 0, 0)
             row_layout.setSpacing(2)
             label = ClassicSubtitleLabel()
+            label.preview_painted.connect(self.subtitle_preview_paint)
             label.subtitle_painted.connect(lambda item: self._record_subtitle_presentation(item, 'classic'))
             label.setWordWrap(True)
             label.setTextFormat(Qt.RichText)
@@ -503,6 +492,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._layout.addWidget(self._cinema_notice)
         self._cinema_notice.hide()
         self._cinema_view = CinemaSubtitles(self.config, self)
+        self._cinema_view.preview_painted.connect(self.subtitle_preview_paint)
         self._cinema_view.frame_presented.connect(self.subtitle_presented)
         self._cinema_view.subtitle_painted.connect(
             lambda: self._record_subtitle_presentation(self._cinema_translation, 'cinema'))
@@ -799,14 +789,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._qr_button.setToolTip(title)
         self._qr_button.setAccessibleName(title)
         self._qr_popup.setWindowTitle(title)
-        self._qr_title.setText(_tr(ui_language, "扫码在手机上查看翻译", "Scan to view translations"))
-
-    def _setup_qr_code(self):
-        self._refresh_qr_title(self._ui_language())
-        url = self.config.mobile_url or self._guess_mobile_url()
-        self._qr_widget.set_text(url)
-        self._qr_url_label.setText(url)
-        self._qr_popup.adjustSize()
+        self._qr_popup.set_language(ui_language)
 
     def _fit_toolbar(self):
         if not hasattr(self, '_quit_button'):
@@ -910,6 +893,8 @@ class GameOverlay(OverlayPresentation, QWidget):
 
     def set_paused(self, paused: bool):
         self._paused = bool(paused)
+        if self._paused:
+            self.clear_previews()
         self._refresh_control_state()
         self._refresh_display_controls()
         self.update()
@@ -1008,15 +993,6 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._fullscreen_help_dialog.raise_()
         self._fullscreen_help_dialog.activateWindow()
 
-    def _guess_mobile_url(self) -> str:
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-                sock.connect(("8.8.8.8", 80))
-                host = sock.getsockname()[0]
-        except Exception:
-            host = "127.0.0.1"
-        return f"http://{host}:8765/mobile"
-
     def eventFilter(self, watched, event):
         for index, row in enumerate(getattr(self, "_subtitle_rows", ())):
             if watched in (row, self._labels[index], self._copy_buttons[index]):
@@ -1064,6 +1040,12 @@ class GameOverlay(OverlayPresentation, QWidget):
         if self._is_locked():
             self._qr_popup.hide()
             return
+        self._qr_popup.refresh()
+        self._position_qr_popup()
+        self._qr_popup.show()
+        self._qr_popup.raise_()
+
+    def _position_qr_popup(self):
         self._qr_popup.adjustSize()
         button_rect = self._qr_button.rect()
         button_top_left = self._qr_button.mapToGlobal(button_rect.topLeft())
@@ -1076,8 +1058,6 @@ class GameOverlay(OverlayPresentation, QWidget):
         x = max(available.left() + 8, min(x, available.right() - self._qr_popup.width() - 8))
         y = max(available.top() + 8, min(y, available.bottom() - self._qr_popup.height() - 8))
         self._qr_popup.move(x, y)
-        self._qr_popup.show()
-        self._qr_popup.raise_()
 
     def _hide_qr_popup_if_unhovered(self):
         if not hasattr(self, "_qr_popup") or not self._qr_popup.isVisible():
@@ -1471,9 +1451,12 @@ class GameOverlay(OverlayPresentation, QWidget):
 
     def request_audio_device_refresh(self):
         if self._on_audio_devices_refresh:
-            self.audio_devices = self._on_audio_devices_refresh() or []
+            self.apply_audio_devices(self._on_audio_devices_refresh() or [])
+
+    def apply_audio_devices(self, devices):
+        self.audio_devices = devices
         if self._settings_dialog:
-            self._settings_dialog.set_audio_devices(self.audio_devices, self.audio_config)
+            self._settings_dialog.set_audio_devices(devices)
         if self._first_run_wizard and self._first_run_wizard.isVisible():
             self._first_run_wizard.audio_devices = self.audio_devices
             self._first_run_wizard._fill_wizard_audio_devices()
@@ -1537,7 +1520,9 @@ class GameOverlay(OverlayPresentation, QWidget):
         if item.item_id:
             self._pending_history[item.item_id] = item
             if len(self._pending_history) > 32:
-                self._pending_history.pop(next(iter(self._pending_history)))
+                evicted = self._pending_history.pop(next(iter(self._pending_history)))
+                if evicted.preview:
+                    self._cinema_view.timeline.remove(evicted.item_id)
             for old in list(self._translations):
                 if getattr(old, 'failed', False):
                     self._translations.remove(old)
@@ -1589,9 +1574,30 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._problem_button.setToolTip(failure_hint(language, item.translated))
         self._problem_button.show()
 
+    def preview_translation(self, item_id: str, text: str):
+        """Qt thread only. A draft cannot create, complete or revive a cue."""
+        item = self._pending_history.get(item_id)
+        if (self._paused or not item or item not in self._translations or item.copyable
+                or not text.strip() or len(text) <= len(item.preview) or not text.startswith(item.preview)):
+            return
+        if self.is_cinema():
+            if not self._cinema_view.timeline.offer(item.sequence, item_id, item.original, text + " …", preview=True):
+                return
+            self._cinema_problem = ""
+        item.preview = text
+        self._refresh_labels()
+
+    def clear_previews(self):
+        for item in tuple(self._pending_history.values()):
+            if item.preview:
+                self._remove_translation(item.item_id)
+
     def _update_translation(self, item_id: str, translated: str, copyable: bool = False):
         """更新已有翻译内容，避免慢翻译显示到下一条上。"""
         pending = self._pending_history.pop(item_id, None)
+        if pending and pending.preview:
+            pending.preview = ""
+            self._cinema_view.timeline.remove(item_id)
         if pending and pending not in self._translations and copyable and translated.strip():
             # A slow result can still be reviewed without rewinding the live cue.
             pending.translated = translated
@@ -1734,7 +1740,10 @@ class GameOverlay(OverlayPresentation, QWidget):
     def _format_item(self, item: TranslationItem, opacity: float, width: int = None, latest=True) -> str:
         # Only app notices/placeholders are localized; real subtitles and copied
         # text stay exactly as returned by the translation provider.
-        displayed = item.translated if item.copyable else localize_text(self._ui_language(), item.translated)
+        if item.preview:
+            displayed = item.preview + " …"
+        else:
+            displayed = item.translated if item.copyable else localize_text(self._ui_language(), item.translated)
         translated = self._escape(self._normalize_display_text(displayed))
         original = self._escape(self._normalize_display_text(item.original))
         color = self.config.text_color
@@ -1772,10 +1781,19 @@ class GameOverlay(OverlayPresentation, QWidget):
                 QApplication.clipboard().setText(item.translated)
 
     def _scroll_to_latest(self):
-        if not hasattr(self, "_scroll_area"):
+        if not hasattr(self, "_scroll_area") or self.is_cinema():
             return
         bar = self._scroll_area.verticalScrollBar()
-        bar.setValue(bar.maximum())
+        # Three pending bilingual rows can push the only translated line
+        # completely above the viewport. Keep the newest readable cue in
+        # view without reordering the source lines or reviving evicted ones.
+        position = bar.maximum()
+        for index in range(len(self._visible_items) - 1, -1, -1):
+            item = self._visible_items[index]
+            if item.copyable or item.preview:
+                position = min(position, self._subtitle_rows[index].y())
+                break
+        bar.setValue(position)
 
     def _escape(self, text: str) -> str:
         return (

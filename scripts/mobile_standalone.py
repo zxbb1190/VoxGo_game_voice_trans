@@ -14,5 +14,7 @@ app = manager._app
 broadcast = manager.broadcast_translation
 
 if __name__ == "__main__":
-    print("Mobile server: " + manager.get_mobile_url())
+    # Only show the short-lived invitation on an interactive console.
+    if sys.stdout.isatty():
+        print("Single-use pairing link (2 min) " + manager.get_mobile_url() + "#" + manager.pairing.invite())
     asyncio.run(manager.start_server())

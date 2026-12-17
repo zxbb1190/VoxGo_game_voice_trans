@@ -34,6 +34,7 @@ from voxgo.i18n import (
     normalize_ui_language,
     ui_text, localize_text, localized_output,
 )
+from voxgo.config.manager import translation_snapshot
 from voxgo.translation import TRANSLATION_PROVIDERS, TranslationConfig, normalize_translation_provider
 from voxgo.languages import (
     LANGUAGE_NAMES, OPPOSITE_LANGUAGE as OPPOSITE_LANGUAGE, SPEECH_LANGUAGE_CODES,
@@ -240,54 +241,7 @@ UPDATE_CHANNEL_OPTIONS = (
 
 
 def _copy_translation_config(config: TranslationConfig) -> TranslationConfig:
-    return TranslationConfig(
-        provider=normalize_translation_provider(getattr(config, "provider", "openai_compatible")),
-        api_key=getattr(config, "api_key", ""),
-        local_model=getattr(config, "local_model", TranslationConfig.local_model),
-        local_download_source=getattr(config, "local_download_source", "modelscope"),
-        model=getattr(config, "model", TranslationConfig.model),
-        proxy_mode=getattr(config, "proxy_mode", TranslationConfig.proxy_mode),
-        proxy_host=getattr(config, "proxy_host", TranslationConfig.proxy_host),
-        proxy_port=getattr(config, "proxy_port", TranslationConfig.proxy_port),
-        endpoint=getattr(config, "endpoint", TranslationConfig.endpoint),
-        max_tokens=getattr(config, "max_tokens", TranslationConfig.max_tokens),
-        temperature=getattr(config, "temperature", 0.0),
-        source_lang=getattr(config, "source_lang", "en"),
-        target_lang=getattr(config, "target_lang", "zh"),
-        context_messages=getattr(config, "context_messages", 0),
-        timeout_seconds=getattr(config, "timeout_seconds", TranslationConfig.timeout_seconds),
-        max_concurrent_requests=getattr(
-            config,
-            "max_concurrent_requests",
-            TranslationConfig.max_concurrent_requests,
-        ),
-        skip_language_mismatch=getattr(
-            config,
-            "skip_language_mismatch",
-            TranslationConfig.skip_language_mismatch,
-        ),
-        language_gate_min_probability=getattr(
-            config,
-            "language_gate_min_probability",
-            TranslationConfig.language_gate_min_probability,
-        ),
-        language_gate_short_text_min_probability=getattr(
-            config,
-            "language_gate_short_text_min_probability",
-            TranslationConfig.language_gate_short_text_min_probability,
-        ),
-        language_gate_short_text_chars=getattr(
-            config,
-            "language_gate_short_text_chars",
-            TranslationConfig.language_gate_short_text_chars,
-        ),
-        enable_local_phrase_cache=getattr(
-            config,
-            "enable_local_phrase_cache",
-            TranslationConfig.enable_local_phrase_cache,
-        ),
-        local_phrase_cache=getattr(config, "local_phrase_cache", TranslationConfig.local_phrase_cache),
-    )
+    return translation_snapshot(config)
 
 
 def _copy_audio_config(config) -> AudioConfig:

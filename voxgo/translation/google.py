@@ -53,10 +53,10 @@ class GoogleCloudProvider(TranslatorProvider):
                         translation = html.unescape((translations[0].get("translatedText") or "").strip())
                     elapsed = time.time() - start_time
                     if not translation:
-                        logger.warning("Google 翻译 API 返回空译文: {}", data)
+                        logger.warning("Google 翻译 API 返回空译文")
                     direction = f"{request.source_lang}->{request.target_lang}"
                     logger.info(
-                        f"Google 翻译({direction}): {request.text[:50]}... → {translation[:50]}... ({elapsed:.2f}s)"
+                        f"Google 翻译({direction}): source_chars={len(request.text)}, result_chars={len(translation)} ({elapsed:.2f}s)"
                     )
                     return TranslationResult(
                         translated=translation,
@@ -69,7 +69,7 @@ class GoogleCloudProvider(TranslatorProvider):
                     )
 
                 error_text = await response.text()
-                logger.error(f"Google 翻译 API 错误: {response.status} - {error_text}")
+                logger.error("Google 翻译 API 错误: {}", response.status)
                 detail = short_error_text(error_text)
                 if detail:
                     translated = f"[翻译错误 {response.status}] {detail}"
@@ -91,7 +91,7 @@ class GoogleCloudProvider(TranslatorProvider):
                 failure_reason='timeout',
             )
         except Exception as e:
-            logger.error(f"Google 翻译异常: {e}")
+            logger.error(f"Google 翻译异常: {type(e).__name__}")
             return TranslationResult(f"[翻译失败] {str(e)[:180]}", request.source_lang, request.target_lang, self.name,
                                      failure_reason=classify_api_failure(e))
 

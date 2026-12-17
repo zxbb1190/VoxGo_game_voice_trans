@@ -139,9 +139,15 @@ VoxGo 默认每天从官网更新清单检查一次正式版更新。检查只�
 设置窗口可以开启“调试模式”，程序会在 `app.log` 里记录最近一次从语音检测、识别、翻译到浮窗更新的延迟。“帮助与反馈”支持预览并复制诊断模板及打开 GitHub Issues；社区邀请入口仅在配置有效链接后显示。诊断模板不包含接口地址、密钥、设备名称或本地路径，自定义模型名不对外提供。实际调试日志与诊断模板不同，提交日志前应自行检查敏感内容。
 
 ### 手机端访问
-1. 确保电脑和手机在同一局域网
-2. 手机浏览器访问：`http://电脑IP:8765/mobile`
-3. 实时接收翻译结果
+
+从 0.7.1 起，手机字幕在启动时默认关闭。原文和译文在局域网内以明文传输，请仅在可信网络中使用。
+
+1. 手机和电脑连到同一局域网。在浮窗打开二维码按钮，选择「开启并显示二维码」。
+2. 用手机扫码即可授权当前浏览器。二维码两分钟内有效，只能使用一次。请勿分享截图。仅打开 `http://电脑IP:8765/mobile` 无法读取字幕。
+3. 在同一标签页刷新或点击「重新连接」可以恢复同步。为另一台手机授权时，点击「添加手机」。更换二维码会让上一个未使用的码失效。
+4. 暂停翻译后停止新字幕推送。选择「关闭并撤销全部授权」或退出程序，下次开启时所有手机都要重新扫码。
+
+默认 `app.log` 不写入语音识别原文和译文。旧日志不会自动清除。翻译积压时，等待队列优先保留最近三句。快速模式下，单路在线翻译且未启用上下文时，如果新句已经等待 1.5 秒，而旧句在语音结束 10 秒后仍有至少 4 秒没有正文进展，程序会跳过旧句。
 
 ## 翻译服务与配置
 
@@ -188,6 +194,8 @@ copy config.example.json config.json
 | Qwen / 阿里云百炼 | `https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions` | `qwen-plus` |
 | GLM / 智谱 | `https://open.bigmodel.cn/api/paas/v4/chat/completions` | `glm-4.7` |
 | 本地模型 | `http://127.0.0.1:11434/v1/chat/completions` 或 `http://127.0.0.1:8000/v1/chat/completions` | 按本地服务填写 |
+
+VoxGo 会根据接口地址和模型名自动请求关闭思考，无需额外设置。支持范围包括上表硅基流动中国站的 DeepSeek-V4.1-Flash、Qwen3.5-4B、Qwen3.5-35B-A3B、Xing4.1-Preview，以及部分原厂接口的模型。服务商明确拒绝该参数时，VoxGo 会去掉该参数并用原模型重试。默认混元、本地服务和未列入支持范围的组合沿用原有请求。GLM-5.3-Flash 强制思考，可能增加字幕等待时间。
 
 如果服务商只给了 `base_url`，例如以 `/v1` 结尾，也可以直接填写；程序会自动补上 `/chat/completions`。真实 API Key 会保存在本机 `user_settings.json`，该文件不会提交到 Git。
 
@@ -267,13 +275,15 @@ python main.py --benchmark-audio tests/assets/pubg_voice_30s.m4a
 | `translation.api_key` | 当前翻译服务的 API Key；Google 模式下填写 Google Cloud Translation API Key |
 | `translation.model` | OpenAI 兼容模型名，默认 `tencent/Hunyuan-MT-7B`；Google 模式不用填写 |
 | `translation.endpoint` | OpenAI 兼容地址，可填 `/v1` base_url 或完整 `/chat/completions`；Google 模式不用填写 |
-| `translation.max_tokens` | 译文最大输出长度，默认 80，避免模型扩写 |
-| `translation.temperature` | 翻译随机性，默认 0，优先忠实稳定 |
+| `translation.incremental_subtitles` | 默认开启。在快速模式下使用硅基流动默认端点、V1 和混元 MT 7B 或 Qwen3-30B-A3B-Instruct-2507 时，桌面浮窗可先显示带省略号的部分译文。回看、复制和手机字幕只使用完成的译文。设为 `false` 可关闭预览 |
+| `translation.max_tokens` | 默认 512，旧配置的 80 会迁移到 512。兼容接口优先使用 `max_completion_tokens`，明确拒绝该参数时回退到 `max_tokens`。默认预算耗尽且内容为空或含推理时，最多以 1024 重试一次 |
+| `translation.temperature` | 兼容旧配置保留的字段。OpenAI 兼容请求省略此参数，使用服务商的默认采样设置 |
 | `translation.source_lang` | 固定识别语言，标题栏左侧下拉框会保存到这里；可选 `en` / `zh` / `ja` / `ko` / `ru`（Beta 仅为显示标签，不写入 code） |
 | `translation.target_lang` | 固定翻译目标语言，标题栏右侧下拉框会保存到这里；可选 `en` / `zh` / `ja` / `ko` / `ru`（Beta 仅为显示标签，不写入 code） |
-| `translation.context_messages` | 翻译历史上下文条数，默认 0，避免历史污染和补全 |
-| `translation.timeout_seconds` | 单次翻译请求超时时间，默认 12 秒；服务商较慢时可适当调高 |
-| `translation.max_concurrent_requests` | 同时进行的翻译请求数，默认 2；调低更稳，调高可能让慢服务商更容易超时 |
+| `translation.context_messages` | 默认 0，极速模式固定为 0。非零时，向 OpenAI 兼容接口附带同会话、同方向最近完成的指定组数的原文和译文。暂停或切换翻译路线会清空历史 |
+| `translation.subtitle_prompt` | OpenAI 兼容接口提示词。默认 `v1`，可选 `v2` 仅在系统消息中指定一次翻译方向。此项不改变 Whisper、Google 或本地翻译 |
+| `translation.timeout_seconds` | 从语音结束到翻译返回的总时限，包含排队和重试，默认 12 秒 |
+| `translation.max_concurrent_requests` | 极速模式默认 1。使用默认硅基流动端点、V1、增量字幕和混元 MT 7B 或 Qwen3-30B-A3B-Instruct-2507 时，可在「设置 → 翻译」勾选「允许同时翻译两句」。超低占用仍为 1 |
 
 ## 故障排除
 
@@ -324,7 +334,8 @@ python main.py --benchmark-audio tests/assets/pubg_voice_30s.m4a
 
 ### 6. 翻译延迟高
 - 在齿轮设置里开启调试模式，复现一次后通过“提交反馈”复制最近延迟
-- “极速 / 游戏性能”使用 CPU int8、base 级模型、单 worker 和翻译单并发。切回 CPU 后默认使用极速和 2 线程，可在「设置 → 语音」选择 1–4 个线程。经典浮窗和电影字幕共用这项设置。
+- “极速 / 游戏性能”使用 CPU int8、base 级模型和单个识别任务，默认一次翻译一句。切回 CPU 后默认使用极速和 2 线程，可在「设置 → 语音」选择 1–4 个线程。经典浮窗和电影字幕共用这项设置。
+- 在「帮助与反馈」显示最近一条流式字幕的翻译排队时间和首字等待时间。排队时间长时，可以试用「允许同时翻译两句」。首字等待时间从开始请求到收到正文，受网络和服务商影响。并行可能改变完成顺序，服务拥堵时也可能变慢。
 - 手动选择 NVIDIA GPU 或自动检测到可用 CUDA 时，默认切换到均衡。此时极速模式和 CPU 线程数会变灰，并显示原因。自动检测使用 CPU 时可以调整线程。
 - 如果语音几乎全是英文，开启“纯英文环境”可使用 `base.en`，通常比通用 `base` 响应更快；首次开启会按需下载该模型
 - 检查网络连接
@@ -335,8 +346,8 @@ python main.py --benchmark-audio tests/assets/pubg_voice_30s.m4a
 - 检查防火墙是否放行 8765 端口
 - 确认手机和电脑在同一局域网
 - 尝试使用电脑 IP 而非 localhost
-- 如果看到 502，先在电脑浏览器打开 `http://127.0.0.1:8765/mobile`；如果本机可打开，通常是手机访问的 IP、代理或防火墙问题
-- 手机应访问浮窗二维码/启动提示里的电脑地址，不要手动使用浏览器代理给出的公网或代理地址
+- 在电脑上开启手机字幕后，可打开 `http://127.0.0.1:8765/mobile` 确认服务可达。等待配对属于正常状态。
+- 手机显示等待配对时，在电脑浮窗更换二维码并重新扫码。
 
 ## 📊 性能说明
 

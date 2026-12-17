@@ -18,6 +18,13 @@ class TranscriptReady:
     compression_ratio: float = 0.0
 
 
+@dataclass(frozen=True)
+class TranslationPreview:
+    trace_id: str
+    text: str
+    language_revision: int
+
+
 @dataclass
 class TranslationReady:
     original: str

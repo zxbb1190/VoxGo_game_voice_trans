@@ -93,7 +93,7 @@ class BenchmarkAudioTest(unittest.TestCase):
         self.assertEqual(app.config.whisper.asr_impact_mode, "low")
         self.assertEqual(app.config.whisper.cpu_threads, 2)
         self.assertEqual(app.config.whisper.num_workers, 1)
-        self.assertEqual(app.config.translation.max_concurrent_requests, 1)
+        self.assertEqual(app.config.translation.max_concurrent_requests, 2)
 
     def test_benchmark_game_mode_accepts_ultra_low_asr_impact_override(self):
         app = object.__new__(VoxGoApp)

@@ -270,6 +270,7 @@ class ProcessAudioCapture(SystemAudioCapture):
         self._target = None
         self._identity_checked_at = 0.0
         self._pending = bytearray()
+        self._pending_since = 0.0
 
     def start(self, allow_fallback=False):
         error = support_error()
@@ -312,12 +313,20 @@ class ProcessAudioCapture(SystemAudioCapture):
     def _receive(self, pcm):
         if self._cancel.is_set():
             return
+        captured_at = time.perf_counter_ns()
+        # Only the native reader touches this partial PCM buffer. Preserve the
+        # first fragment's timestamp until a complete block has been emitted.
+        if self._pending and self._pending_since <= self._discard_before:
+            self._pending.clear()
+        if not self._pending:
+            self._pending_since = captured_at
         mono = np.frombuffer(pcm, dtype=np.int16).reshape(-1, 2).mean(axis=1).astype(np.int16)
         self._pending.extend(mono.tobytes())
         size = max(1, int(44100 * self.config.chunk_duration_ms / 1000)) * 2
         while len(self._pending) >= size:
-            self._enqueue_audio_block(bytes(self._pending[:size]))
+            self._enqueue_audio_block(bytes(self._pending[:size]), self._pending_since)
             del self._pending[:size]
+            self._pending_since = captured_at
 
     def health_error(self):
         if self._capture_fault:

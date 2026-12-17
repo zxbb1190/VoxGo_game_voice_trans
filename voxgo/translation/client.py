@@ -4,6 +4,8 @@ from typing import List, Optional
 import aiohttp
 from loguru import logger
 
+from voxgo.runtime.scheduler import begin_translation_request, translation_concurrency
+
 from .base import (
     TranslationConfig,
     TranslationRequest,
@@ -16,6 +18,7 @@ from .base import (
     target_language,
     translation_direction_error,
 )
+from .history import SubtitleHistory
 from .registry import create_provider
 
 
@@ -32,6 +35,8 @@ class GameTranslator:
         self._total_time = 0
         self._provider_key = ""
         self._provider = None
+        # Keep live subtitle snapshots separate from direct/test translations.
+        self._snapshot_history = SubtitleHistory()
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -55,11 +60,13 @@ class GameTranslator:
         return target_language(self.config.target_lang, source_language)
 
     def _max_concurrent_requests(self) -> int:
-        try:
-            value = int(getattr(self.config, "max_concurrent_requests", 2) or 2)
-        except Exception:
-            value = 2
-        return max(1, min(4, value))
+        return translation_concurrency(self.config)
+
+    @staticmethod
+    def has_cached_phrase(text, detected_language, config):
+        source = detect_language(text, config.source_lang, detected_language)
+        target = target_language(config.target_lang, source)
+        return bool(local_phrase_cache_lookup(text, source, target, config))
 
     def _translation_semaphore(self) -> asyncio.Semaphore:
         loop = asyncio.get_running_loop()
@@ -98,6 +105,7 @@ class GameTranslator:
         request = TranslationRequest(text=text, source_lang=source_language, target_lang=target, detected_language=detected_language)
         async with self._translation_semaphore():
             session = await self._get_session()
+            begin_translation_request()
             result = guard_translation_result(await provider.translate(request, session))
             if result.translated and not result.translated.startswith("["):
                 self._translation_count += 1
@@ -116,7 +124,7 @@ class GameTranslator:
         if not text or not text.strip():
             return None
 
-        provider = create_provider(config)
+        provider = create_provider(config, history=self._snapshot_history)
         source_language = detect_language(text, getattr(config, "source_lang", ""), detected_language)
         target = target_language(getattr(config, "target_lang", ""), source_language)
         error = translation_direction_error(provider.name, source_language, target)
@@ -137,6 +145,7 @@ class GameTranslator:
         )
         async with self._translation_semaphore():
             session = await self._get_session()
+            begin_translation_request()
             result = guard_translation_result(await provider.translate(request, session))
             if result.translated and not result.translated.startswith("["):
                 self._translation_count += 1
@@ -154,11 +163,11 @@ class GameTranslator:
         if not translated:
             return None
         logger.info(
-            "translation cache hit: {}->{}, text={}, translated={}",
+            "translation cache hit: {}->{}, source_chars={}, result_chars={}",
             source_language or "unknown",
             target_language_code or "unknown",
-            text[:80],
-            translated[:80],
+            len(text),
+            len(translated),
         )
         result = guard_translation_result(TranslationResult(
             translated=translated,
@@ -192,10 +201,11 @@ class GameTranslator:
         }
 
     def clear_context(self):
-        provider = self._current_provider()
-        if hasattr(provider, "clear_context"):
-            provider.clear_context()
+        self._snapshot_history.clear()
+        if self._provider is not None and hasattr(self._provider, "clear_context"):
+            self._provider.clear_context()
 
     async def close(self):
+        self.clear_context()
         if self._session and not self._session.closed:
             await self._session.close()

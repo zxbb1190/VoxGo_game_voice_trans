@@ -6,7 +6,7 @@ from pathlib import Path
 from string import Formatter
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PyQt5.QtCore import QCoreApplication
@@ -88,14 +88,50 @@ class UiFiveLanguageTests(unittest.TestCase):
         finally:
             dialog.close()
 
+    def test_async_device_list_does_not_clear_saved_source_or_overwrite_edits(self):
+        from voxgo.audio.capture import AudioConfig
+        selected = AudioConfig(input_device_index=3, input_device_name="Speakers", input_device_id="stable")
+        dialog = SettingsDialog(OverlayConfig(), HotkeyConfig(), audio_config=selected)
+        try:
+            self.assertEqual(dialog.audio_device_combo.currentData()["device_id"], "stable")
+            dialog._collect_values()
+            self.assertEqual(dialog.audio_config.input_device_id, "stable")
+            dialog.chunk_duration_spin.blockSignals(True)
+            dialog.chunk_duration_spin.setValue(160)
+            dialog.set_audio_devices([{"index": 8, "name": "Speakers", "device_id": "stable"}])
+            self.assertEqual(dialog.audio_device_combo.currentData()["index"], 8)
+            self.assertEqual(dialog.chunk_duration_spin.value(), 160)
+        finally:
+            dialog.close()
+
     def test_mobile_qr_explains_the_action_in_each_language(self):
         for language, _ in UI_LANGUAGE_OPTIONS:
-            overlay = GameOverlay(app_config=RuntimeConfig(language=language))
+            from voxgo.mobile.pairing import MobileStatus
+            status = MobileStatus()
+            action = Mock()
+            overlay = GameOverlay(app_config=RuntimeConfig(language=language),
+                                  mobile_status=lambda: status, mobile_action=action)
             try:
                 title = localize_text(language, "View translations on your phone")
                 self.assertEqual(overlay._qr_popup.windowTitle(), title)
                 self.assertEqual(overlay._qr_button.toolTip(), title)
-                self.assertEqual(overlay._qr_title.text(), localize_text(language, "Scan to view translations"))
+                popup = overlay._qr_popup
+                self.assertEqual(popup.heading.text(), localize_text(language, "Mobile subtitles are off"))
+                self.assertTrue(popup.code.isHidden())
+                popup.primary.click()
+                action.assert_called_with("enable")
+                status = MobileStatus(enabled=True, pairing_url="http://127.0.0.1/mobile#secret")
+                popup.refresh()
+                self.assertEqual(popup.heading.text(), localize_text(language, "Scan to view translations"))
+                self.assertFalse(popup.code.toolTip())
+                popup.primary.click()
+                action.assert_called_with("invite")
+                status = MobileStatus(enabled=True, authorized=1)
+                popup.refresh()
+                self.assertTrue(popup.code.isHidden())
+                self.assertFalse(popup.code._text)
+                popup.disconnect.click()
+                action.assert_called_with("disable")
             finally:
                 overlay.close()
 

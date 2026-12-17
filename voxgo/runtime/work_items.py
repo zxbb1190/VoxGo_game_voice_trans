@@ -32,6 +32,10 @@ class LatencyTrace:
     translation_finished_at: float = 0.0
     overlay_updated_at: float = 0.0
     voice_end_monotonic: float = 0.0
+    detected_monotonic: float = 0.0
+    translation_queued_monotonic: float = 0.0
+    request_started_monotonic: float = 0.0
+    first_content_monotonic: float = 0.0
 
     def summary_ms(self) -> dict:
         wait_ms = self._elapsed_ms(self.queued_at, self.dequeued_at)
@@ -43,6 +47,8 @@ class LatencyTrace:
             "wait_ms": wait_ms,
             "recognition_ms": recognition_ms,
             "translation_ms": translation_ms,
+            "translation_queue_ms": self._elapsed_ms(self.translation_queued_monotonic, self.request_started_monotonic),
+            "first_content_ms": self._elapsed_ms(self.request_started_monotonic, self.first_content_monotonic),
             "overlay_ms": overlay_ms,
             "total_ms": total_ms,
             "latency_mode": self.latency_mode,
@@ -109,3 +115,4 @@ class SpeechWorkItem:
     language_revision: int = 0
     # Local inference settings captured at enqueue; never serialized/uploaded.
     whisper_config_snapshot: object = None
+    incremental_english: bool = False

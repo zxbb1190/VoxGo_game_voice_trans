@@ -2,12 +2,11 @@ import queue
 import re
 import threading
 import time
-import copy
 import wave
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Optional
 
 from loguru import logger
 
@@ -19,8 +18,12 @@ from voxgo.audio.capture import (
     normalize_latency_mode,
 )
 from voxgo.asr.whisper_engine import normalize_transcript_for_repeat, should_drop_transcription_result
+from voxgo.asr.incremental import IncrementalTranscript
+from voxgo.asr.quiet_speech import clear_short_callout
 from voxgo.config.models import normalize_cpu_threads
 from voxgo.languages import normalize_language_code
+from voxgo.config.manager import recognition_snapshot
+from voxgo.runtime.scheduler import SpeechQueue, weak_expired
 from voxgo.runtime.priority import apply_game_friendly_thread_priority
 from voxgo.runtime.events import TranscriptReady
 from voxgo.runtime.work_items import LatencyTrace, SpeechWorkItem
@@ -215,8 +218,10 @@ class PendingSegmentBuffer:
 
 
 class BusyWeakCandidateBuffer(PendingSegmentBuffer):
-    def add_or_merge(self, work_item: SpeechWorkItem, now: float = None) -> tuple:
+    def add_or_merge(self, work_item: SpeechWorkItem, now: float = None, *, cooldown_until=0.0) -> tuple:
         now = now or time.time()
+        # A merged item must use the regular busy-worker delay.
+        self._cooldown_until = cooldown_until if self._pending is None else 0.0
         if self._pending is None:
             self._pending = work_item
             self._pending_at = now
@@ -225,6 +230,12 @@ class BusyWeakCandidateBuffer(PendingSegmentBuffer):
         merged = merge_speech_work_items(self._pending, work_item, "queue_busy_merge")
         self._pending = merged
         return "merged", merged
+
+    def pop_expired(self, now: float = None) -> Optional[SpeechWorkItem]:
+        now = now or time.time()
+        if self._pending is not None and self._cooldown_until:
+            return self.clear() if now >= self._cooldown_until else None
+        return super().pop_expired(now)
 
     def age_seconds(self, now: float = None) -> float:
         if self._pending is None:
@@ -288,7 +299,7 @@ class WeakCandidateTranscriptFilter:
             self._remember(compact, now)
             return (
                 "weak_candidate_suspect_phrase "
-                f"(text={compact}, voice={voice_seconds:.2f}s, vad={vad_confidence:.2f}, "
+                f"(chars={len(compact)}, voice={voice_seconds:.2f}s, vad={vad_confidence:.2f}, "
                 f"ratio={voice_ratio:.2f}, peak_margin={peak_margin:.1f}dB)"
             )
 
@@ -296,7 +307,7 @@ class WeakCandidateTranscriptFilter:
             self._remember(compact, now)
             return (
                 "weak_candidate_low_asr_confidence "
-                f"(text={compact}, avg_logprob={avg_logprob:.2f}, no_speech={no_speech_prob:.2f}, "
+                f"(chars={len(compact)}, avg_logprob={avg_logprob:.2f}, no_speech={no_speech_prob:.2f}, "
                 f"compression={compression_ratio:.2f})"
             )
 
@@ -325,11 +336,11 @@ class WeakCandidateTranscriptFilter:
 
         if weak_capture and self._recent_suspect_count(compact, now) >= 1 and compact_len <= 24:
             self._remember(compact, now)
-            return f"weak_candidate_repeated_suspect_phrase (text={compact})"
+            return f"weak_candidate_repeated_suspect_phrase (chars={len(compact)})"
 
         if weak_capture and compact_len <= 1 and not allowed_short:
             self._remember(compact, now)
-            return f"weak_candidate_tiny_transcript (text={compact})"
+            return f"weak_candidate_tiny_transcript (chars={len(compact)})"
 
         return ""
 
@@ -425,10 +436,9 @@ class SpeechPipeline:
         self._language_revision_getter = language_revision_getter or (lambda: 0)
         self._diagnostics_callback = diagnostics_callback
         self._processing_lock = threading.Lock()
-        initial_policy = RecognitionModePolicy.from_audio_config(config_getter().audio)
-        self._queue_size = max(8, initial_policy.queue_size)
-        self._queue = queue.Queue(maxsize=self._queue_size)
-        self._stop_token = object()
+        self._schedule_lock = threading.RLock()
+        initial_policy = self._effective_policy(config_getter())
+        self._queue = SpeechQueue(initial_policy.queue_size, self._is_weak_work_item, self._merge_queued)
         self._worker_thread = None
         self._model_preparation_requested = threading.Event()
         self._stop_requested = threading.Event()
@@ -439,6 +449,7 @@ class SpeechPipeline:
         self._busy_weak_buffer = BusyWeakCandidateBuffer(initial_policy.busy_weak_delay_seconds)
         self._debug_audio = DebugAudioDumper(config_getter)
         self._recognition_busy = False
+        self._incremental = IncrementalTranscript()
         self._last_transcription_finished_at = 0.0
         self._last_transcription_duration_seconds = 0.0
 
@@ -456,54 +467,34 @@ class SpeechPipeline:
             self._diagnostic('increment', 'asr_weak_candidate_drops')
 
     def remember_transcript(self, text: str):
-        self._recent_transcripts.append((time.time(), text))
+        with self._schedule_lock:
+            self._recent_transcripts.append((time.time(), text))
 
     def reset_for_language_switch(self, source_lang: str = "", target_lang: str = "", revision: int = 0):
-        dropped = []
-        pending = self._pending_buffer.clear()
-        if pending:
-            dropped.append(("pending", pending))
-        busy = self._busy_weak_buffer.clear()
-        if busy:
-            dropped.append(("busy_weak", busy))
-
-        restore = []
-        for item in self._drain_queue_items():
-            if item is self._stop_token:
-                restore.append(item)
-            elif isinstance(item, SpeechWorkItem):
-                dropped.append(("queued", item))
-        self._restore_queue_items(restore)
-        self._recent_transcripts.clear()
-        self._weak_transcript_filter = WeakCandidateTranscriptFilter()
-
-        for reason, item in dropped:
-            self._stats["dropped_speech"] = self._stats.get("dropped_speech", 0) + 1
-            self._debug_audio.dump_if_enabled(item.segment, f"language_switch_{reason}", "save_dropped_audio")
+        dropped = self.clear_pending_work("language_switch")
+        with self._schedule_lock:
+            self._recent_transcripts.clear()
+            self._weak_transcript_filter = WeakCandidateTranscriptFilter()
+            self._last_transcription_finished_at = 0.0
+            self._last_transcription_duration_seconds = 0.0
         logger.info(
             "language flow reset: revision={}, direction={}->{}, dropped_pending_queue={}",
             revision,
             source_lang or "unknown",
             target_lang or "unknown",
-            len(dropped),
+            dropped,
         )
+        return dropped
 
     def clear_pending_work(self, reason: str = "manual_clear") -> int:
-        dropped = []
-        pending = self._pending_buffer.clear()
-        if pending:
-            dropped.append(("pending", pending))
-        busy = self._busy_weak_buffer.clear()
-        if busy:
-            dropped.append(("busy_weak", busy))
-
-        restore = []
-        for item in self._drain_queue_items():
-            if item is self._stop_token:
-                restore.append(item)
-            elif isinstance(item, SpeechWorkItem):
-                dropped.append(("queued", item))
-        self._restore_queue_items(restore)
+        with self._schedule_lock:
+            self._incremental.clear()
+            dropped = []
+            for name, buffer in (("pending", self._pending_buffer), ("busy_weak", self._busy_weak_buffer)):
+                item = buffer.clear()
+                if item:
+                    dropped.append((name, item))
+            dropped.extend(("queued", item) for item in self._queue.clear() if isinstance(item, SpeechWorkItem))
 
         for queue_name, item in dropped:
             self._stats["dropped_speech"] = self._stats.get("dropped_speech", 0) + 1
@@ -513,11 +504,18 @@ class SpeechPipeline:
         return len(dropped)
 
     def on_speech_detected(self, speech_segment):
-        if self._is_paused() or not self._is_running():
+        with self._schedule_lock:
+            self._schedule_speech(speech_segment)
+
+    def _schedule_speech(self, speech_segment):
+        if self._stop_requested.is_set() or self._is_paused() or not self._is_running():
             return
         config = self._config_getter()
         mode_policy = self._mode_policy(config)
         segment = self._coerce_speech_segment(speech_segment, config.audio.sample_rate)
+        if segment.partial:
+            self._offer_partial(segment, config)
+            return
         self._stats["speech_detected"] += 1
 
         decision = self._candidate_policy.classify(segment, config.audio)
@@ -579,10 +577,26 @@ class SpeechPipeline:
             return
         self._enqueue_with_backpressure(work_item, mode_policy)
 
+    def _offer_partial(self, segment, config):
+        # A checkpoint must never evict, merge with or jump ahead of real
+        # speech. A complete window still arrives if either probe is skipped.
+        if (segment.window is None or self._recognition_busy or not self._queue.empty()
+                or self._pending_buffer.has_pending() or self._busy_weak_buffer.has_pending()
+                or self._last_transcription_duration_seconds > 1.4
+                or getattr(config.audio, "speech_strategy", "") != "english_incremental"):
+            return
+        if segment.duration_seconds >= 2.5 and (self._incremental.window is not segment.window
+                                                or not self._incremental.draft):
+            return
+        _, trace, item = self._normalize_work_item(segment, segment.sample_rate)
+        self._refresh_trace_metadata(item, config)
+        trace.queued_at = time.time()
+        self._queue.offer(item)
+
     def start(self):
         if self._worker_thread and self._worker_thread.is_alive():
             return
-        self._restore_queue_items([item for item in self._drain_queue_items() if item is not self._stop_token])
+        self._queue.reopen()
         self._stop_requested.clear()
         self._worker_thread = threading.Thread(
             target=self._worker,
@@ -614,25 +628,14 @@ class SpeechPipeline:
     def stop(self) -> bool:
         self._stop_requested.set()
         self._model_preparation_requested.clear()
-        pending = self._pending_buffer.clear()
-        if pending:
-            self._enqueue_with_backpressure(pending, self._mode_policy(self._config_getter()))
-        while True:
-            try:
-                self._queue.get_nowait()
-            except queue.Empty:
-                break
-        try:
-            self._queue.put_nowait(self._stop_token)
-        except queue.Full:
-            pass
+        self._queue.close()
+        self.clear_pending_work("stop")
         if self._worker_thread and self._worker_thread.is_alive():
             self._worker_thread.join(timeout=8)
         if self._worker_thread and self._worker_thread.is_alive():
             logger.warning("speech processing thread is still stopping; skip model cleanup to avoid resource race")
             return False
         self._worker_thread = None
-        self._drain_queue_items()
         return True
 
     def _worker(self):
@@ -647,18 +650,22 @@ class SpeechPipeline:
             try:
                 work_item = self._queue.get(timeout=0.1)
             except queue.Empty:
-                self._flush_expired_pending(time.time())
-                self._flush_busy_weak_buffer(time.time())
+                with self._schedule_lock:
+                    self._flush_expired_pending(time.time())
+                    self._flush_busy_weak_buffer(time.time())
                 continue
-            if work_item is self._stop_token or self._stop_requested.is_set():
-                return
-            self._flush_expired_pending(time.time())
-            self._recognition_busy = True
             try:
+                if self._stop_requested.is_set():
+                    return
+                with self._schedule_lock:
+                    self._flush_expired_pending(time.time())
+                    self._recognition_busy = True
                 self._process(work_item)
             finally:
                 self._recognition_busy = False
-            self._flush_busy_weak_buffer(time.time())
+                self._queue.task_done()
+            with self._schedule_lock:
+                self._flush_busy_weak_buffer(time.time())
 
     def _process(self, work_item):
         try:
@@ -667,6 +674,9 @@ class SpeechPipeline:
             config = self._config_getter()
             segment, trace, item = self._normalize_work_item(work_item, config.audio.sample_rate)
             self._apply_language_snapshot(item, config)
+            if segment.partial and (item.source_lang != "en" or not self._queue.empty()
+                                    or weak_expired(trace, .35)):
+                return
             current_revision = int(self._language_revision_getter() or 0)
             if item.language_revision and current_revision and item.language_revision != current_revision:
                 self._stats['dropped_speech'] = self._stats.get('dropped_speech', 0) + 1
@@ -674,8 +684,20 @@ class SpeechPipeline:
                             item.language_revision, current_revision, item.source_lang, item.target_lang)
                 self._debug_audio.dump_if_enabled(segment, "stale_language_flow", "save_dropped_audio")
                 return
-            mode_policy = self._mode_policy(config)
+            mode_policy = self._effective_policy(config)
+            if self._is_weak_work_item(item) and weak_expired(trace, mode_policy.weak_stale_drop_seconds):
+                self._discard_speech(item, "asr_budget_weak_drop")
+                return
             self._refresh_trace_metadata(item, config, mode_policy)
+            # Don't spend a full decode on audio the translation ticket must
+            # already reject. Only use a real capture clock, never wall time.
+            translation = getattr(config, "translation", None)
+            if (trace.latency_mode == LATENCY_MODE_FAST and trace.voice_end_monotonic > 0
+                    and getattr(translation, "provider", "") in ("openai_compatible", "google")
+                    and time.monotonic() >= trace.voice_end_monotonic + float(translation.timeout_seconds)):
+                self._stats["asr_expired"] = self._stats.get("asr_expired", 0) + 1
+                self._discard_speech(item, "expired_before_asr")
+                return
             fatal_reason = self._candidate_policy.fatal_drop_reason(segment)
             if fatal_reason:
                 self._stats["filtered_speech"] += 1
@@ -717,36 +739,69 @@ class SpeechPipeline:
             recognizer = self._recognizer_getter()
             self._refresh_trace_recognizer_metadata(trace, recognizer)
             with self._processing_lock:
+                audio_data = segment.audio_data
+                closed_short = False
+                if item.incremental_english:
+                    closed_short = clear_short_callout(segment)
+                elif self._english_fast_item(item):
+                    from voxgo.asr.quiet_speech import prepare_quiet_audio, closed_short_turn
+                    closed_short = closed_short_turn(segment)
+                    audio_data = prepare_quiet_audio(segment)
                 result = self._transcribe_with_language_snapshot(
                     recognizer,
-                    segment.audio_data,
+                    audio_data,
                     segment.sample_rate or config.audio.sample_rate,
                     item.whisper_language,
                     item.whisper_config_snapshot,
+                    closed_short=closed_short,
+                    incremental=item.incremental_english,
                 )
             self._refresh_trace_recognizer_metadata(trace, recognizer)
             trace.transcription_finished_at = time.time()
-            self._last_transcription_finished_at = trace.transcription_finished_at
-            self._last_transcription_duration_seconds = max(
-                0.0,
-                trace.transcription_finished_at - trace.transcription_started_at,
-            )
             text = result.text
             current_revision = int(self._language_revision_getter() or 0)
-            if item.language_revision and current_revision and item.language_revision != current_revision:
+            if (self._is_paused() or not self._is_running() or self._stop_requested.is_set()
+                    or (item.language_revision and current_revision and item.language_revision != current_revision)):
                 self._stats["dropped_speech"] = self._stats.get("dropped_speech", 0) + 1
                 logger.info(
-                    "stale language flow result dropped: item_revision={}, current_revision={}, direction={}->{}, text={}, lang={}, prob={:.2f}",
+                    "stale language flow result dropped: item_revision={}, current_revision={}, direction={}->{}, chars={}, lang={}, prob={:.2f}",
                     item.language_revision,
                     current_revision,
                     item.source_lang or "unknown",
                     item.target_lang or "unknown",
-                    (text or "")[:80],
+                    len(text or ""),
                     result.language or "unknown",
                     result.language_probability,
                 )
                 self._debug_audio.dump_if_enabled(segment, "stale_language_flow", "save_dropped_audio")
                 return
+            if segment.partial:
+                # Neither a draft nor a rejected prefix consumes the weak
+                # speech cooldown, transcript history or a translation slot.
+                if (not text or result.language != "en" or result.language_probability < .6
+                        or result.no_speech_prob >= .45 or result.avg_logprob < -.8
+                        or should_drop_transcription_result(result, item.whisper_language,
+                                                            config=item.whisper_config_snapshot)):
+                    return
+                with self._schedule_lock:
+                    text = self._incremental.observe(segment.window, item.language_revision, text)
+                if not text:
+                    return
+                result = replace(result, text=text)
+            else:
+                self._last_transcription_finished_at = trace.transcription_finished_at
+                self._last_transcription_duration_seconds = max(
+                    0.0,
+                    trace.transcription_finished_at - trace.transcription_started_at,
+                )
+                if segment.window is not None:
+                    with self._schedule_lock:
+                        tail = self._incremental.finish(segment.window, item.language_revision, text)
+                    if tail != text:
+                        if not tail:
+                            return
+                        text = tail
+                        result = replace(result, text=tail)
             if getattr(result, "runaway_guarded", False):
                 self._diagnostic('increment', 'asr_runaway_repetition_blocks')
                 self._diagnostic('increment', 'asr_post_filter_drops')
@@ -783,9 +838,9 @@ class SpeechPipeline:
                 self._diagnostic('increment', 'asr_post_filter_drops')
                 self._stats["filtered_speech"] += 1
                 logger.info(
-                    "filtered transcription: {}, text={}, lang={}, prob={:.2f}, avg_logprob={:.2f}, no_speech={:.2f}, compression={:.2f}",
+                    "filtered transcription: {}, chars={}, lang={}, prob={:.2f}, avg_logprob={:.2f}, no_speech={:.2f}, compression={:.2f}",
                     vad_drop_reason,
-                    text[:120],
+                    len(text),
                     result.language or "unknown",
                     result.language_probability,
                     getattr(result, "avg_logprob", 0.0),
@@ -799,9 +854,9 @@ class SpeechPipeline:
                 self._diagnostic('increment', 'asr_post_filter_drops')
                 self._stats["filtered_speech"] += 1
                 logger.info(
-                    "filtered transcription: {}, text={}, labels={}, lang={}, prob={:.2f}, avg_logprob={:.2f}, no_speech={:.2f}, compression={:.2f}",
+                    "filtered transcription: {}, chars={}, labels={}, lang={}, prob={:.2f}, avg_logprob={:.2f}, no_speech={:.2f}, compression={:.2f}",
                     weak_drop_reason,
-                    text[:120],
+                    len(text),
                     ",".join(item.candidate_labels or ("candidate",)),
                     result.language or "unknown",
                     result.language_probability,
@@ -821,9 +876,9 @@ class SpeechPipeline:
                 self._diagnostic('increment', 'asr_post_filter_drops')
                 self._stats["filtered_speech"] += 1
                 logger.info(
-                    "filtered transcription: {}, text={}, lang={}, prob={:.2f}, avg_logprob={:.2f}, no_speech={:.2f}, compression={:.2f}",
+                    "filtered transcription: {}, chars={}, lang={}, prob={:.2f}, avg_logprob={:.2f}, no_speech={:.2f}, compression={:.2f}",
                     drop_reason,
-                    text[:120],
+                    len(text),
                     result.language or "unknown",
                     result.language_probability,
                     getattr(result, "avg_logprob", 0.0),
@@ -837,9 +892,9 @@ class SpeechPipeline:
                 self._diagnostic('increment', 'asr_post_filter_drops')
                 self._stats["filtered_speech"] += 1
                 logger.info(
-                    "filtered transcription: {}, text={}, expected={}, lang={}, prob={:.2f}, avg_logprob={:.2f}, no_speech={:.2f}, compression={:.2f}",
+                    "filtered transcription: {}, chars={}, expected={}, lang={}, prob={:.2f}, avg_logprob={:.2f}, no_speech={:.2f}, compression={:.2f}",
                     forced_language_drop_reason,
-                    text[:120],
+                    len(text),
                     item.source_lang or item.whisper_language or "unknown",
                     result.language or "unknown",
                     result.language_probability,
@@ -850,8 +905,8 @@ class SpeechPipeline:
                 self._debug_audio.dump_if_enabled(segment, forced_language_drop_reason, "save_dropped_audio")
                 return
             logger.info(
-                "[recognition] {} (lang={}, prob={:.2f}, expected={}, direction={}->{}, revision={}, avg_logprob={:.2f}, no_speech={:.2f}, {:.1f}s)",
-                text[:80],
+                "[recognition] chars={} (lang={}, prob={:.2f}, expected={}, direction={}->{}, revision={}, avg_logprob={:.2f}, no_speech={:.2f}, {:.1f}s)",
+                len(text),
                 result.language or "unknown",
                 result.language_probability,
                 item.source_lang or item.whisper_language or "unknown",
@@ -863,6 +918,12 @@ class SpeechPipeline:
                 time.time() - t0,
             )
 
+            if segment.partial:
+                with self._schedule_lock:
+                    if (self._incremental.window is not segment.window or self._is_paused()
+                            or item.language_revision != self._language_revision_getter()):
+                        return
+                    self._incremental.committed = text
             item_id = self._next_item_id()
             trace.item_id = item_id
             self._latency_traces[item_id] = trace
@@ -883,7 +944,7 @@ class SpeechPipeline:
             )
         except Exception as exc:
             self._stats["errors"] += 1
-            logger.exception("speech processing failed: {}", exc)
+            logger.error("speech processing failed: {}", type(exc).__name__)
             self._notify_user("处理失败", str(exc), "错误")
 
     def _normalize_work_item(self, work_item, sample_rate: int):
@@ -919,6 +980,7 @@ class SpeechPipeline:
         return LatencyTrace(
             item_id="",
             speech_detected_at=now,
+            detected_monotonic=time.monotonic(),
             queued_at=now,
             source_lang=source_lang,
             target_lang=target_lang,
@@ -934,7 +996,8 @@ class SpeechPipeline:
         translation = getattr(config, "translation", None)
         whisper = getattr(config, "whisper", None)
         if item.whisper_config_snapshot is None and whisper is not None:
-            item.whisper_config_snapshot = copy.deepcopy(whisper)
+            item.whisper_config_snapshot = recognition_snapshot(whisper)
+            item.incremental_english = getattr(config.audio, "speech_strategy", "") == "english_incremental"
         if not item.source_lang:
             item.source_lang = str(getattr(item.trace, "source_lang", "") or getattr(translation, "source_lang", "") or "")
         if not item.target_lang:
@@ -1000,10 +1063,16 @@ class SpeechPipeline:
         trace.whisper_cpu_threads = _trace_cpu_threads(config)
 
     @staticmethod
-    def _transcribe_with_language_snapshot(recognizer, audio_data: bytes, sample_rate: int, language: str, config_snapshot=None):
+    def _transcribe_with_language_snapshot(recognizer, audio_data: bytes, sample_rate: int, language: str,
+                                           config_snapshot=None, *, closed_short=False, incremental=False):
         transcribe = recognizer.transcribe_audio_bytes_with_language
         try:
-            return transcribe(audio_data, sample_rate=sample_rate, language_override=language, config_override=config_snapshot)
+            from voxgo.asr.whisper_engine import SpeechRecognizer
+            options = {"closed_short": True} if closed_short and isinstance(recognizer, SpeechRecognizer) else {}
+            if incremental and isinstance(recognizer, SpeechRecognizer):
+                options["incremental"] = True
+            return transcribe(audio_data, sample_rate=sample_rate, language_override=language,
+                              config_override=config_snapshot, **options)
         except TypeError as exc:
             if "config_override" not in str(exc) and "language_override" not in str(exc):
                 raise
@@ -1016,21 +1085,19 @@ class SpeechPipeline:
 
     def _recent_transcript_texts(self, now: float = None) -> list:
         now = now or time.time()
-        recent = [
-            (created_at, text)
-            for created_at, text in self._recent_transcripts
-            if now - created_at <= 8.0
-        ]
-        self._recent_transcripts = deque(recent, maxlen=12)
-        return [text for _, text in recent]
+        with self._schedule_lock:
+            return [text for created_at, text in self._recent_transcripts if now - created_at <= 8.0]
 
-    def _mode_policy(self, config) -> RecognitionModePolicy:
+    def _effective_policy(self, config) -> RecognitionModePolicy:
         policy = RecognitionModePolicy.from_audio_config(config.audio)
         source_lang = str(getattr(getattr(config, "translation", None), "source_lang", "") or "").strip().lower()
         pure_english = bool(getattr(getattr(config, "whisper", None), "pure_english_environment", False))
         if source_lang == "en":
             policy = self._pure_english_mode_policy(policy) if pure_english else self._english_realtime_mode_policy(policy)
-        policy = self._impact_mode_policy(policy, getattr(getattr(config, "whisper", None), "asr_impact_mode", "low"))
+        return self._impact_mode_policy(policy, getattr(getattr(config, "whisper", None), "asr_impact_mode", "low"))
+
+    def _mode_policy(self, config) -> RecognitionModePolicy:
+        policy = self._effective_policy(config)
         self._pending_buffer.timeout_seconds = policy.pending_timeout_seconds
         self._busy_weak_buffer.timeout_seconds = max(0.0, policy.busy_weak_delay_seconds)
         self._ensure_queue_capacity(policy.queue_size)
@@ -1135,24 +1202,39 @@ class SpeechPipeline:
         return ASR_IMPACT_MODE_LOW
 
     def _ensure_queue_capacity(self, queue_size: int):
-        queue_size = max(2, int(queue_size or 2))
-        if queue_size <= self._queue_size:
-            return
-        if self._worker_thread and self._worker_thread.is_alive():
-            return
-        replacement = queue.Queue(maxsize=queue_size)
-        while True:
-            try:
-                replacement.put_nowait(self._queue.get_nowait())
-            except queue.Empty:
-                break
-            except queue.Full:
-                break
-        self._queue = replacement
-        self._queue_size = queue_size
+        if self._queue.maxsize != queue_size:
+            for item in self._queue.resize(queue_size):
+                self._discard_speech(item, "queue_resized")
+
+    def _discard_speech(self, item, reason):
+        self._record_weak_drop(item)
+        self._stats["dropped_speech"] = self._stats.get("dropped_speech", 0) + 1
+        self._debug_audio.dump_if_enabled(item.segment, reason, "save_dropped_audio")
+
+    @staticmethod
+    def _english_fast_item(item: SpeechWorkItem) -> bool:
+        cfg = item.whisper_config_snapshot
+        if getattr(cfg, "experimental_english_fast", False) is not True:
+            return False
+        from voxgo.asr.encoder_reuse import supports_english_fast
+        return (item.trace.latency_mode == LATENCY_MODE_FAST and item.source_lang == "en"
+                and item.whisper_language == "auto" and supports_english_fast(cfg, cfg.device))
 
     def _should_pending(self, work_item: SpeechWorkItem) -> bool:
-        return float(getattr(work_item.segment, "voice_duration_seconds", 0.0) or 0.0) < SHORT_SEGMENT_PENDING_SECONDS
+        segment = work_item.segment
+        voice = float(getattr(segment, "voice_duration_seconds", 0.0) or 0.0)
+        if voice >= SHORT_SEGMENT_PENDING_SECONDS:
+            return False
+        # Fast English can already have a full merge interval of trailing PCM.
+        # Keep the original wait on clipped fragments, busy work and tiny bursts.
+        # An onset already assigned to the next utterance is also a boundary.
+        # Waiting to merge with that unfinished utterance only delays this one.
+        boundary = (segment.confirmed_silence_seconds >= .30
+                    or segment.reason in ("speech_reentry", "speech_level_change"))
+        incremental = getattr(work_item, "incremental_english", False)
+        completed = ((incremental or SpeechPipeline._english_fast_item(work_item)) and voice >= .40 and boundary
+                     and not self._recognition_busy and self._queue.empty())
+        return not completed
 
     def _handle_pending(self, work_item: SpeechWorkItem, now: float, mode_policy: RecognitionModePolicy):
         action, item = self._pending_buffer.add_or_merge(work_item, now)
@@ -1187,6 +1269,16 @@ class SpeechPipeline:
         )
         self._enqueue_with_backpressure(expired, self._mode_policy(self._config_getter()))
 
+    def _can_wait_for_cooldown(self, item, policy, now):
+        if item.low_confidence or weak_expired(item.trace, policy.weak_stale_drop_seconds, now):
+            return False
+        if item.incremental_english:
+            return clear_short_callout(item.segment)
+        if not self._english_fast_item(item):
+            return False
+        from voxgo.asr.quiet_speech import can_wait_for_cooldown
+        return can_wait_for_cooldown(item.segment)
+
     def _flush_busy_weak_buffer(self, now: float, force: bool = False):
         pending = self._busy_weak_buffer.pending
         if not pending:
@@ -1210,6 +1302,13 @@ class SpeechPipeline:
                     self._debug_audio.dump_if_enabled(dropped.segment, "queue_busy_weak_stale", "save_dropped_audio")
                 return
 
+            # A busy worker can finish while this turn is already waiting.
+            # Keep its original slot and age until the new cooldown expires.
+            if (now < self._last_transcription_finished_at + mode_policy.weak_cooldown_seconds
+                    and "merged" not in (pending.candidate_labels or ())
+                    and self._can_wait_for_cooldown(pending, mode_policy, now)):
+                return
+
         item = self._busy_weak_buffer.pop_expired(now)
         if item is None and force:
             item = self._busy_weak_buffer.clear()
@@ -1231,69 +1330,29 @@ class SpeechPipeline:
         protect_busy_weak: bool = True,
     ):
         self._ensure_queue_capacity(mode_policy.queue_size)
-        work_item.trace.queued_at = time.time()
-        if self._should_drop_weak_for_inference_budget(work_item, mode_policy, work_item.trace.queued_at):
-            self._record_weak_drop(work_item)
-            self._stats["dropped_speech"] = self._stats.get("dropped_speech", 0) + 1
-            logger.info(
-                "weak candidate dropped by asr budget: labels={}, voice={:.2f}s, total={:.2f}s, last_asr={:.0f}ms",
-                ",".join(work_item.candidate_labels or ()),
-                work_item.segment.voice_duration_seconds,
-                work_item.segment.duration_seconds,
-                self._last_transcription_duration_seconds * 1000,
-            )
-            self._debug_audio.dump_if_enabled(work_item.segment, "asr_budget_weak_drop", "save_dropped_audio")
+        now = time.time()
+        if self._should_drop_weak_for_inference_budget(work_item, mode_policy, now):
+            # A fresh short turn can land just inside the previous decode's
+            # cooldown. Use the existing single slot once, never bypass the
+            # CPU budget or put an expired candidate back into circulation.
+            if (protect_busy_weak and not self._recognition_busy
+                    and self._queue.empty() and not self._busy_weak_buffer.has_pending()
+                    and mode_policy.busy_weak_delay_seconds > 0
+                    and self._can_wait_for_cooldown(work_item, mode_policy, now)):
+                deadline = self._last_transcription_finished_at + mode_policy.weak_cooldown_seconds
+                self._busy_weak_buffer.add_or_merge(work_item, now, cooldown_until=deadline)
+                logger.debug("short speech deferred until cooldown ends: {:.0f}ms", (deadline - now) * 1000)
+                return
+            self._discard_speech(work_item, "asr_budget_weak_drop")
             return
         if protect_busy_weak and self._should_buffer_busy_weak_candidate(work_item, mode_policy):
             self._buffer_busy_weak_candidate(work_item, mode_policy, time.time())
             return
         self._flush_busy_weak_buffer(time.time())
-        if not self._queue.full() and self._try_prioritize_strong_candidate(work_item):
-            return
-        try:
-            self._queue.put_nowait(work_item)
-            return
-        except queue.Full:
-            pass
-
-        if self._try_merge_with_queued_short_segment(work_item):
-            return
-
-        dropped = self._drop_one_queued_item_for_realtime(weak_only=self._is_weak_work_item(work_item))
-        if not dropped and self._is_weak_work_item(work_item):
-            self._record_weak_drop(work_item)
-            self._stats["dropped_speech"] += 1
-            logger.warning(
-                "speech queue full: dropped current weak candidate, labels={}, voice={:.2f}s, total={:.2f}s",
-                ",".join(work_item.candidate_labels or ()),
-                work_item.segment.voice_duration_seconds,
-                work_item.segment.duration_seconds,
-            )
-            self._debug_audio.dump_if_enabled(work_item.segment, "queue_full_current_weak", "save_dropped_audio")
-            return
-        if dropped:
-            self._record_weak_drop(dropped)
-            self._stats["dropped_speech"] += 1
-            logger.warning(
-                "speech queue full: dropped queued segment, labels={}, voice={:.2f}s, total={:.2f}s",
-                ",".join(dropped.candidate_labels or ()),
-                dropped.segment.voice_duration_seconds,
-                dropped.segment.duration_seconds,
-            )
-            self._debug_audio.dump_if_enabled(dropped.segment, "queue_full_dropped", "save_dropped_audio")
-        try:
-            work_item.trace.queued_at = time.time()
-            self._queue.put_nowait(work_item)
-        except queue.Full:
-            self._record_weak_drop(work_item)
-            self._stats["dropped_speech"] += 1
-            logger.warning(
-                "speech queue full: dropped current segment, labels={}, voice={:.2f}s, total={:.2f}s",
-                ",".join(work_item.candidate_labels or ()),
-                work_item.segment.voice_duration_seconds,
-                work_item.segment.duration_seconds,
-            )
-            self._debug_audio.dump_if_enabled(work_item.segment, "queue_full_current", "save_dropped_audio")
+        work_item.trace.queued_at = time.time()
+        dropped = self._queue.offer(work_item)
+        if dropped is not None:
+            self._discard_speech(dropped, "queue_full_current_weak" if dropped is work_item else "queue_full_dropped")
 
     def _should_buffer_busy_weak_candidate(self, work_item: SpeechWorkItem, mode_policy: RecognitionModePolicy) -> bool:
         if not self._is_weak_work_item(work_item):
@@ -1324,32 +1383,6 @@ class SpeechPipeline:
             ",".join(item.candidate_labels or ()),
         )
 
-    def _try_prioritize_strong_candidate(self, work_item: SpeechWorkItem) -> bool:
-        if self._is_weak_work_item(work_item):
-            return False
-        items = self._drain_queue_items()
-        if not items:
-            return False
-        if self._stop_token in items:
-            self._restore_queue_items(items)
-            return False
-        insert_index = None
-        for index, item in enumerate(items):
-            if self._is_weak_work_item(item):
-                insert_index = index
-                break
-        if insert_index is None:
-            self._restore_queue_items(items)
-            return False
-        items.insert(insert_index, work_item)
-        self._restore_queue_items(items)
-        logger.info(
-            "speech queue prioritized strong candidate before weak queued items: voice={:.2f}s, labels={}",
-            work_item.segment.voice_duration_seconds,
-            ",".join(work_item.candidate_labels or ()),
-        )
-        return True
-
     def _should_drop_weak_for_inference_budget(
         self,
         work_item: SpeechWorkItem,
@@ -1360,77 +1393,15 @@ class SpeechPipeline:
             return False
         cooldown = max(0.0, float(getattr(mode_policy, "weak_cooldown_seconds", 0.0) or 0.0))
         stale_drop = max(0.0, float(getattr(mode_policy, "weak_stale_drop_seconds", 0.0) or 0.0))
-        queued_at = float(getattr(work_item.trace, "queued_at", 0.0) or 0.0)
-        detected_at = float(getattr(work_item.trace, "speech_detected_at", 0.0) or 0.0)
-        age_seconds = now - (queued_at or detected_at or now)
-        if stale_drop > 0 and age_seconds >= stale_drop:
+        if weak_expired(work_item.trace, stale_drop, now):
             return True
         if not self._last_transcription_finished_at or cooldown <= 0:
             return False
         return now - self._last_transcription_finished_at < cooldown
 
-    def _try_merge_with_queued_short_segment(self, work_item: SpeechWorkItem) -> bool:
-        items = self._drain_queue_items()
-        if not items:
-            return False
-
-        merged = False
-        replacement = []
-        for item in items:
-            if not merged and self._can_merge_short_segments(item, work_item):
-                replacement.append(merge_speech_work_items(item, work_item, "queue_full_merge"))
-                merged = True
-            else:
-                replacement.append(item)
-        self._restore_queue_items(replacement)
-        if merged:
-            logger.info("segment merged: queue_full short candidates")
-        return merged
-
-    def _drop_one_queued_item_for_realtime(self, weak_only: bool = False) -> Optional[SpeechWorkItem]:
-        items = self._drain_queue_items()
-        if not items:
-            return None
-        if self._stop_token in items:
-            self._restore_queue_items(items)
-            return None
-        drop_index = None
-        for index, item in enumerate(items):
-            if self._is_weak_work_item(item):
-                drop_index = index
-                break
-        if drop_index is None:
-            if weak_only:
-                self._restore_queue_items(items)
-                return None
-            drop_index = 0
-        dropped = items.pop(drop_index)
-        self._restore_queue_items(items)
-        return dropped
-
-    def _drain_queue_items(self) -> list:
-        items = []
-        while True:
-            try:
-                item = self._queue.get_nowait()
-            except queue.Empty:
-                break
-            if item is self._stop_token:
-                items.append(item)
-                break
-            items.append(item)
-        return items
-
-    def _restore_queue_items(self, items: Iterable):
-        for item in items:
-            try:
-                self._queue.put_nowait(item)
-            except queue.Full:
-                if isinstance(item, SpeechWorkItem):
-                    self._record_weak_drop(item)
-                    self._stats["dropped_speech"] += 1
-                    logger.warning("speech queue restore overflow: dropped segment")
-                    self._debug_audio.dump_if_enabled(item.segment, "queue_restore_overflow", "save_dropped_audio")
+    def _merge_queued(self, left, right):
+        if left.language_revision == right.language_revision and self._can_merge_short_segments(left, right):
+            return merge_speech_work_items(left, right, "queue_full_merge")
 
     @staticmethod
     def _can_merge_short_segments(left: SpeechWorkItem, right: SpeechWorkItem) -> bool:
@@ -1582,7 +1553,7 @@ class SpeechPipeline:
             if weak_capture and suspect_short and (no_speech_prob >= 0.35 or avg_logprob <= -0.70):
                 return (
                     "forced_language_suspect_phrase "
-                    f"(expected=en, text={lowered}, vad={vad_confidence:.2f}, "
+                    f"(expected=en, chars={len(lowered)}, vad={vad_confidence:.2f}, "
                     f"avg_logprob={avg_logprob:.2f}, no_speech={no_speech_prob:.2f})"
                 )
             if weak_capture and no_speech_prob >= 0.72 and avg_logprob <= -0.90 and compact_len <= 48:
@@ -1651,6 +1622,8 @@ def merge_speech_work_items(left: SpeechWorkItem, right: SpeechWorkItem, reason:
         trace=LatencyTrace(
             item_id="",
             speech_detected_at=min(left.trace.speech_detected_at, right.trace.speech_detected_at),
+            detected_monotonic=left.trace.detected_monotonic or right.trace.detected_monotonic,
+            voice_end_monotonic=right.trace.voice_end_monotonic or left.trace.voice_end_monotonic,
             queued_at=min(left.trace.queued_at or time.time(), right.trace.queued_at or time.time()),
             source_lang=left.source_lang or getattr(left.trace, "source_lang", ""),
             target_lang=left.target_lang or getattr(left.trace, "target_lang", ""),
@@ -1683,6 +1656,7 @@ def merge_speech_work_items(left: SpeechWorkItem, right: SpeechWorkItem, reason:
         whisper_language=left.whisper_language or getattr(left.trace, "whisper_language", ""),
         language_revision=left.language_revision or getattr(left.trace, "language_revision", 0),
         whisper_config_snapshot=left.whisper_config_snapshot or right.whisper_config_snapshot,
+        incremental_english=left.incremental_english and right.incremental_english,
     )
 
 
@@ -1736,6 +1710,7 @@ def merge_speech_segments(left: SpeechSegment, right: SpeechSegment, reason: str
         energy_threshold_dbfs=gate,
         noise_floor_dbfs=noise_floor,
         reason=f"{reason}:{getattr(left, 'reason', '')}+{getattr(right, 'reason', '')}",
+        confirmed_silence_seconds=right.confirmed_silence_seconds,
         voice_end_monotonic=right.voice_end_monotonic,
         vad_voice_blocks=vad_voice_blocks,
         energy_voice_blocks=energy_voice_blocks,

@@ -339,9 +339,14 @@ class SettingsDialog(QDialog):
         self.endpoint_input.setToolTip(_tr(self._ui_language, "填写 OpenAI 兼容地址；可填完整 /chat/completions URL，也可填以 /v1 结尾的 base_url", "Enter an OpenAI-compatible endpoint; a full /chat/completions URL or a /v1 base URL both work"))
         self.endpoint_input.editingFinished.connect(self._preview)
         translation_form.addRow(_tr(self._ui_language, "兼容地址", "Compatible Endpoint"), self.endpoint_input)
+        self.parallel_subtitles = QCheckBox()
+        self.parallel_subtitles.setChecked(self.translation_config.max_concurrent_requests >= 2)
+        self.parallel_subtitles.clicked.connect(self._parallel_subtitles_changed)
+        translation_form.addRow(self.parallel_subtitles)
         self.local_model_panel = LocalModelPanel(self.translation_config, self._ui_language, self)
         translation_form.addRow(self.local_model_panel)
         self._refresh_translation_provider_ui()
+        self._refresh_parallel_subtitles()
 
         self.proxy_panel = ProxyPanel(self.translation_config, self._ui_language)
         page = translation_form.parentWidget().parentWidget().layout()
@@ -826,7 +831,7 @@ class SettingsDialog(QDialog):
                 selected_row = row
             elif selected_row == 0 and not selected_name and selected_index is not None and int(selected_index) == int(index):
                 selected_row = row
-        self.audio_device_combo.setCurrentIndex(selected_row)
+        self.audio_device_combo.restore_selection(selected_row, self.audio_config)
         self.audio_device_combo.blockSignals(False)
 
     def _fill_whisper_devices(self):
@@ -1001,6 +1006,22 @@ class SettingsDialog(QDialog):
         self.update_channel_combo.setCurrentIndex(selected_row)
         self.update_channel_combo.blockSignals(False)
 
+    def _parallel_subtitles_changed(self, checked):
+        self.translation_config.max_concurrent_requests = 2 if checked else 1
+        self._preview()
+
+    def _refresh_parallel_subtitles(self):
+        from voxgo.translation.incremental import supports_parallel_subtitles
+        option = self.parallel_subtitles
+        option.setText(_tr(self._ui_language, "允许同时翻译两句", "Translate up to two subtitles at once"))
+        option.setToolTip(_tr(self._ui_language,
+            "前一句响应慢时，下一句可以先显示。每句仅提交一次。",
+            "A newer subtitle can appear while the previous one is pending. No duplicate requests."))
+        fast = normalize_latency_mode(self.audio_config.latency_mode) == LATENCY_MODE_FAST
+        option.setVisible(fast and supports_parallel_subtitles(
+            self.translation_config, getattr(self.whisper_config, "asr_impact_mode", "low")))
+        option.setChecked(self.translation_config.max_concurrent_requests >= 2)
+
     def _provider_changed(self, *args):
         self._refresh_translation_provider_ui()
         self._preview()
@@ -1102,46 +1123,10 @@ class SettingsDialog(QDialog):
                 "仅适用于英语输入。当前语言使用多语言 Whisper 模型；已保存的英文设置会保留，但不生效。",
                 "English input only. This language uses multilingual Whisper; the saved English-only preference is preserved and ignored."))
 
-    def set_audio_devices(self, audio_devices: List[dict], audio_config: AudioDeviceConfig):
+    def set_audio_devices(self, audio_devices: List[dict]):
+        # Refresh only the list. A late enumeration must preserve edits.
         self.audio_devices = audio_devices or []
-        self.audio_config = audio_config
         self._fill_audio_devices()
-        if hasattr(self, "latency_mode_combo"):
-            self._fill_latency_modes()
-        self._sync_audio_tuning_controls()
-        if hasattr(self, "min_segment_seconds_spin"):
-            self.min_segment_seconds_spin.blockSignals(True)
-            self.min_segment_seconds_spin.setValue(
-                float(getattr(self.audio_config, "min_segment_seconds", 0.35) or 0.0)
-            )
-            self.min_segment_seconds_spin.blockSignals(False)
-        if hasattr(self, "min_segment_peak_margin_spin"):
-            self.min_segment_peak_margin_spin.blockSignals(True)
-            self.min_segment_peak_margin_spin.setValue(
-                float(getattr(self.audio_config, "min_segment_peak_margin_db", 1.5) or 0.0)
-            )
-            self.min_segment_peak_margin_spin.blockSignals(False)
-        self._refresh_latency_preset_controls()
-
-    def _sync_audio_tuning_controls(self):
-        controls = (
-            ("chunk_duration_ms", "chunk_duration_spin", int, 200),
-            ("speech_threshold_blocks", "speech_threshold_blocks_spin", int, 2),
-            ("silence_limit_blocks", "silence_limit_blocks_spin", int, 3),
-            ("max_speech_seconds", "max_speech_seconds_spin", float, 4.5),
-            ("pre_roll_ms", "pre_roll_ms_spin", int, 450),
-            ("speech_idle_timeout_ms", "speech_idle_timeout_ms_spin", int, 450),
-        )
-        for key, attr, coerce, default in controls:
-            widget = getattr(self, attr, None)
-            if not widget:
-                continue
-            widget.blockSignals(True)
-            try:
-                widget.setValue(coerce(getattr(self.audio_config, key, default) or default))
-            except Exception:
-                widget.setValue(coerce(default))
-            widget.blockSignals(False)
 
     def _request_audio_refresh(self):
         parent = self.parent()
@@ -1361,6 +1346,7 @@ class SettingsDialog(QDialog):
             self.app_config,
             self.update_config,
         )
+        self._refresh_parallel_subtitles()
         return True
 
     def _collect_values(self):
@@ -1398,7 +1384,7 @@ class SettingsDialog(QDialog):
 
         device = self.audio_device_combo.currentData()
         if device:
-            self.audio_config.input_device_index = int(device.get("index"))
+            self.audio_config.input_device_index = device.get("index")
             self.audio_config.input_device_name = device.get("name", "")
             self.audio_config.input_device_id = device.get("device_id", "")
         else:

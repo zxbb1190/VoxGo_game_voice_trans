@@ -2,6 +2,8 @@
 Mobile HTTP/WebSocket server for mirroring translations to a phone browser.
 """
 
+import asyncio
+from collections import deque
 import ipaddress
 import json
 import socket
@@ -18,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from loguru import logger
 
 from voxgo.app_info import APP_NAME, SERVICE_NAME
+from voxgo.mobile.pairing import MobilePairing
 
 
 @dataclass
@@ -51,8 +54,12 @@ class MobileWebSocketManager:
     def __init__(self, config: WebSocketConfig = None, on_view_connected=None):
         self.config = config or WebSocketConfig()
         self._on_view_connected = on_view_connected
+        self.pairing = MobilePairing()
+        self._handshakes = set()
         self._connections: Set[WebSocket] = set()
-        self._app = FastAPI(title=f"{APP_NAME} Mobile")
+        self._outboxes = {}
+        self._senders = {}
+        self._app = FastAPI(title=f"{APP_NAME} Mobile", openapi_url=None)
         self._server = None
         self._startup_failed = threading.Event()
         self._static_dir = mobile_static_dir()
@@ -77,21 +84,39 @@ class MobileWebSocketManager:
             if not index_file.exists():
                 logger.error("手机端页面文件缺失: {}", index_file)
                 raise HTTPException(status_code=500, detail="Mobile page asset is missing.")
-            return FileResponse(str(index_file))
+            return FileResponse(str(index_file), headers={
+                "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+            })
 
         @self._app.websocket("/ws")
         async def websocket_endpoint(websocket: WebSocket):
             await websocket.accept()
-            self._connections.add(websocket)
-            logger.info(f"手机端连接: {websocket.client.host}")
-
+            if self.pairing.revoked.is_set():
+                await websocket.close(code=4403)
+                return
+            self._handshakes.add(websocket)
             try:
+                origin = websocket.headers.get("origin")
+                expected = f"{'https' if websocket.url.scheme == 'wss' else 'http'}://{websocket.headers.get('host')}"
+                if origin and origin != expected:
+                    await websocket.close(code=4403)
+                    return
+                try:
+                    request = await asyncio.wait_for(websocket.receive_json(), timeout=5)
+                except (asyncio.TimeoutError, ValueError, TypeError, KeyError, RecursionError):
+                    request = None
+                session = self.pairing.authorize(request)
+                if not session:
+                    await websocket.close(code=4403)
+                    return
                 await websocket.send_json({
-                    "type": "connected",
-                    "message": "已连接到 VoxGo 服务器",
-                    "timestamp": time.time(),
+                    "type": "connected", "session": session, "timestamp": time.time(),
                 })
-
+                if self.pairing.revoked.is_set():
+                    return
+                self._handshakes.discard(websocket)
+                self._connections.add(websocket)
                 if self._on_view_connected is not None:
                     self._on_view_connected()
 
@@ -104,36 +129,58 @@ class MobileWebSocketManager:
                     except Exception:
                         pass
 
-            except WebSocketDisconnect:
-                logger.info(f"手机端断开连接: {websocket.client.host}")
+            except (WebSocketDisconnect, RuntimeError, OSError, KeyError):
+                pass
             finally:
-                self._connections.discard(websocket)
+                self._handshakes.discard(websocket)
+                self._forget(websocket)
 
-    async def broadcast_translation(self, original: str, translated: str):
-        """向所有连接的手机端广播翻译结果"""
-        if not self._connections:
-            logger.info("手机端无连接，跳过推送")
-            return
+    def _forget(self, connection):
+        self._connections.discard(connection)
+        self._outboxes.pop(connection, None)
+        sender = self._senders.pop(connection, None)
+        if sender and sender is not asyncio.current_task():
+            sender.cancel()
 
-        message = {
-            "type": "translation",
-            "original": original,
-            "translated": translated,
-            "timestamp": time.time(),
-        }
+    async def _drain(self, connection, outbox):
+        try:
+            while outbox and connection in self._connections:
+                message, current = outbox.popleft()
 
-        logger.info(f"推送翻译到手机端: {len(self._connections)} 个连接")
-        disconnected = set()
-        # Sending yields to connect/disconnect handlers on this same loop.
-        for connection in tuple(self._connections):
+                async def send():
+                    if (not self.pairing.revoked.is_set() and connection in self._connections
+                            and (current is None or current())):
+                        await connection.send_json(message)
+
+                await asyncio.wait_for(send(), timeout=2)
+        except Exception:
+            self._forget(connection)
             try:
-                await connection.send_json(message)
-            except Exception as e:
-                logger.warning(f"发送到手机端失败: {e}")
-                disconnected.add(connection)
+                await asyncio.wait_for(connection.close(), timeout=1)
+            except Exception:
+                pass
+        finally:
+            if self._senders.get(connection) is asyncio.current_task():
+                self._senders.pop(connection, None)
 
-        for connection in disconnected:
-            self._connections.discard(connection)
+    async def broadcast_translation(self, original: str, translated: str, *, current=None, sequence=None):
+        if self.pairing.revoked.is_set() or not self._connections or (current is not None and not current()):
+            return
+        message = {
+            "type": "translation", "original": original, "translated": translated,
+            "timestamp": time.time(), "sequence": sequence,
+        }
+        started = []
+        # A slow phone has its own bounded queue and cannot hold up another phone.
+        for connection in tuple(self._connections):
+            outbox = self._outboxes.setdefault(connection, deque(maxlen=3))
+            outbox.append((message, current))
+            if connection not in self._senders:
+                sender = asyncio.create_task(self._drain(connection, outbox))
+                self._senders[connection] = sender
+                started.append(sender)
+        if started:
+            await asyncio.gather(*started, return_exceptions=True)
 
     async def get_connection_count(self) -> int:
         """获取当前连接数"""
@@ -150,6 +197,8 @@ class MobileWebSocketManager:
             log_level="info",
             log_config=None,
             access_log=False,
+            ws_max_size=2048,
+            ws_max_queue=4,
         )
         self._server = uvicorn.Server(config)
         try:
@@ -163,22 +212,34 @@ class MobileWebSocketManager:
 
     async def stop_server(self):
         """停止服务器"""
-        for connection in list(self._connections):
+        self.pairing.revoke()
+        clients = self._connections | self._handshakes
+        for connection in clients:
+            self._forget(connection)
+        self._handshakes.clear()
+
+        async def close(connection):
             try:
-                await connection.close()
+                await asyncio.wait_for(connection.close(code=4403), timeout=1)
             except Exception:
                 pass
-        self._connections.clear()
-        if self._server:
-            self._server.should_exit = True
+
+        # Let the browsers receive the revocation before uvicorn can initiate
+        # its own generic restart close and trigger a reconnect.
+        try:
+            await asyncio.gather(*(close(connection) for connection in clients))
+        finally:
+            if self._server:
+                self._server.should_exit = True
 
     def get_mobile_url(self) -> str:
         """获取手机端访问 URL"""
-        if self.config.mobile_url and "localhost" not in self.config.mobile_url:
-            return self.config.mobile_url
+        # An invitation must never be embedded in a third-party configured URL.
         host = self.config.host
-        if host in ("0.0.0.0", "::", "", "localhost", "127.0.0.1"):
+        if host in ("0.0.0.0", "::", ""):
             host = self._get_lan_ip()
+        if ":" in host:
+            host = f"[{host}]"
         return f"http://{host}:{self.config.port}/mobile"
 
     def is_running(self) -> bool:

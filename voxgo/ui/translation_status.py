@@ -156,6 +156,9 @@ class PerformancePanel(QFrame):
         device = str(stats.get('whisper_device') or '').upper()
         model = str(stats.get('whisper_model_size') or '')
         details = ' · '.join(filter(None, (tr('Latest processing stages'), model, device)))
+        if stats.get('first_content_ms'):
+            details += (f'\n{tr("Translation queue")}  {stats.get("translation_queue_ms", 0)} ms'
+                        f'  ·  {tr("First text")}  {stats["first_content_ms"]} ms')
         if count and max(values) >= 1000:
             key = ('Try a lighter recognition model.', 'Try a lighter recognition model.',
                    'Check the translation service and connection.')[values.index(max(values))]

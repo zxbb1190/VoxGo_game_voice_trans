@@ -6,7 +6,6 @@ methods. Frame provenance follows actual queue objects, not ambiguous byte.find(
 from dataclasses import asdict
 import hashlib
 import json
-import queue
 import sys
 import threading
 import time
@@ -17,6 +16,7 @@ import numpy as np
 from voxgo.audio.capture import SystemAudioCapture
 from voxgo.asr.pipeline import SpeechPipeline
 from voxgo.asr.whisper_engine import SpeechRecognizer
+from voxgo.runtime.scheduler import SpeechQueue
 from voxgo.runtime.work_items import SpeechWorkItem
 
 
@@ -219,9 +219,9 @@ class ObservedCapture(SystemAudioCapture):
         return row
 
 
-class WorkQueue(queue.Queue):
-    def __init__(self, size, journal):
-        super().__init__(size)
+class WorkQueue(SpeechQueue):
+    def __init__(self, size, is_weak, merge, journal):
+        super().__init__(size, is_weak, merge)
         self.journal = journal
 
     def _put(self, item):
@@ -243,7 +243,7 @@ class ObservedPipeline(SpeechPipeline):
     def __init__(self, *args, journal, **kwargs):
         super().__init__(*args, **kwargs)
         self.journal = journal
-        self._queue = WorkQueue(self._queue_size, journal)
+        self._queue = WorkQueue(self._queue.maxsize, self._is_weak_work_item, self._merge_queued, journal)
         # Production debug is disabled; observe its existing drop call sites.
         self._debug_audio.dump_if_enabled = self.note_drop
 

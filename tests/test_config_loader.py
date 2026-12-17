@@ -46,6 +46,9 @@ class ConfigLoaderTest(unittest.TestCase):
         self.assertEqual(config.whisper.cpu_threads, 2)
         self.assertEqual(config.whisper.num_workers, 1)
         self.assertEqual(config.translation.max_concurrent_requests, 1)
+        self.assertIs(config.whisper.experimental_english_fast, False)
+        self.assertEqual(config.translation.subtitle_prompt, "v1")
+        self.assertIs(config.translation.incremental_subtitles, True)
 
     def test_packaged_example_config_uses_real_user_cpu_game_profile(self):
         config = load_config(str(PROJECT_ROOT / "config.example.json"), runtime_dir=None)
@@ -59,6 +62,40 @@ class ConfigLoaderTest(unittest.TestCase):
         self.assertEqual(config.whisper.cpu_threads, 2)
         self.assertEqual(config.whisper.num_workers, 1)
         self.assertEqual(config.translation.max_concurrent_requests, 1)
+
+    def test_fast_parallel_policy_respects_explicit_one_and_is_limited_to_supported_routes(self):
+        from voxgo.config.loader import apply_game_performance_policy
+
+        for obj, attr, value in (
+            ("translation", "provider", "local"), ("translation", "provider", "google"),
+            ("translation", "model", "other"), ("translation", "incremental_subtitles", False),
+            ("translation", "max_concurrent_requests", 1), ("translation", "subtitle_prompt", "v3"),
+            ("translation", "endpoint", "http://localhost:8200/v1"), ("whisper", "asr_impact_mode", "ultra_low"),
+        ):
+            with self.subTest(attr=attr, value=value):
+                cfg = load_config(str(PROJECT_ROOT / "config.example.json"))
+                cfg.translation.max_concurrent_requests = 2
+                setattr(getattr(cfg, obj), attr, value)
+                apply_game_performance_policy(cfg)
+                self.assertEqual(cfg.translation.max_concurrent_requests, 1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            cfg = load_config(str(PROJECT_ROOT / "config.example.json"))
+            for limit in (1, 2):
+                cfg.translation.max_concurrent_requests = limit
+                save_user_settings(cfg, path)
+                actual = load_config(str(PROJECT_ROOT / "config.example.json"), runtime_dir=path)
+                self.assertEqual(actual.translation.max_concurrent_requests, limit)
+
+    def test_empty_or_invalid_limit_does_not_opt_into_parallel_fast_mode(self):
+        for limit in (0, None, "", "invalid", [], float("inf")):
+            with self.subTest(limit=limit):
+                config = default_app_config()
+                config.audio.latency_mode = LATENCY_MODE_FAST
+                config.translation.max_concurrent_requests = limit
+                migrate_runtime_defaults(config)
+                apply_language_runtime_policy(config)
+                self.assertEqual(config.translation.max_concurrent_requests, 1)
 
     def test_legacy_cpu_user_setting_is_preserved_for_game_performance(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -128,7 +165,7 @@ class ConfigLoaderTest(unittest.TestCase):
             self.assertEqual(config.translation.target_lang, "en")
             self.assertEqual(config.whisper.language, "zh")
             self.assertEqual(config.translation.timeout_seconds, 12)
-            self.assertEqual(config.translation.max_concurrent_requests, 1)
+            self.assertEqual(config.translation.max_concurrent_requests, 2)
             self.assertEqual(config.whisper.model_download_source, MODEL_DOWNLOAD_SOURCE_CUSTOM_HF_ENDPOINT)
 
     def test_save_user_settings_normalizes_serialized_values(self):

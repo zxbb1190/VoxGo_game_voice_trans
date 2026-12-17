@@ -54,6 +54,15 @@ class ProcessAudioTests(unittest.TestCase):
         capture._receive(stereo.tobytes())
         self.assertTrue(capture._audio_queue.empty())
 
+    def test_partial_native_frame_does_not_cross_a_session_change(self):
+        capture = ProcessAudioCapture(self.config)
+        frames = int(44100 * self.config.chunk_duration_ms / 1000)
+        capture._receive(np.full((frames // 2, 2), 400, dtype=np.int16).tobytes())
+        capture.clear_pending_audio()
+        capture._receive(np.full((frames, 2), 700, dtype=np.int16).tobytes())
+        raw = capture._audio_queue.get_nowait()[0]
+        self.assertTrue(np.all(np.frombuffer(raw, dtype=np.int16) == 700))
+
     def test_target_exit_clears_pending_audio_and_cancels_native_reader(self):
         capture = ProcessAudioCapture(self.config)
         capture._target = self.identity

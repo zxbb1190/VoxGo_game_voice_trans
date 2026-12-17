@@ -31,6 +31,29 @@ def effective_speech_config(config, *, experimental=False):
     Fast/Balanced/Accurate and explicit Custom tuning remain unchanged.
     """
     source = config.translation.source_lang
+    if (source == "en" and getattr(config.whisper, "experimental_english_fast", False) is True
+            and normalize_latency_mode(config.audio.latency_mode) == "fast"):
+        from voxgo.asr.encoder_reuse import supports_english_fast
+        if supports_english_fast(config.whisper, config.whisper.device):
+            audio = LanguageAudioConfig(**{f.name: getattr(config.audio, f.name) for f in fields(AudioConfig)},
+                                        diagnostics_latency_mode="fast", speech_strategy="english_fast")
+            return replace(config, audio=audio)
+    # Keep the user's preset and maximum intact. Only the standard English
+    # fast profile has a measured range for extending a voiced run.
+    w = config.whisper
+    if (source == "en" and w.source_language == "en" and w.device == "cpu" and w.compute_type == "int8"
+            and w.asr_impact_mode in ("normal", "low") and not w.vad_filter
+            and not w.experimental_english_fast and w.beam_size == 1
+            and w.active_model_size in ("base", "base.en", "small", "small.en")
+            and config.audio.latency_mode == "fast" and config.audio.max_speech_seconds == 2.5
+            and config.audio.chunk_duration_ms == 120):
+        # Larger decoders already take longer than the checkpoint interval.
+        strategy = "english_incremental" if w.active_model_size in ("base", "base.en") else "english_adaptive"
+        if w.active_model_size == "small.en":
+            strategy = "english_adaptive_short"
+        audio = LanguageAudioConfig(**{f.name: getattr(config.audio, f.name) for f in fields(AudioConfig)},
+                                    diagnostics_latency_mode="fast", speech_strategy=strategy)
+        return replace(config, audio=audio)
     strategy = (normalize_multilingual_strategy(getattr(config.whisper, "multilingual_asr_strategy", LEGACY))
                 if experimental else SOURCE_SPEECH_STRATEGIES.get(source, LEGACY))
     if (source not in {"ja", "ko", "ru"} or (source, config.translation.target_lang) not in ONLINE_DIRECTIONS
@@ -66,6 +89,6 @@ def audio_runtime_signature(config):
         "chunk_duration_ms", "speech_threshold_blocks", "silence_limit_blocks",
         "max_buffer_blocks", "max_speech_seconds", "pre_roll_ms", "speech_idle_timeout_ms",
     )) + tuple(getattr(audio, name, default) for name, default in (
-        ("diagnostics_latency_mode", ""), ("source_mode", "system"),
+        ("diagnostics_latency_mode", ""), ("speech_strategy", ""), ("source_mode", "system"),
         ("process_path", ""), ("process_id", 0), ("process_started", 0),
     ))

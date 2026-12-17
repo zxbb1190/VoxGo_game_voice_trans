@@ -15,6 +15,7 @@ class CinemaCue:
     translated: str
     expires_at: float
     started_at: float
+    preview: bool = False
 
 
 class CinemaTimeline:
@@ -24,16 +25,16 @@ class CinemaTimeline:
         self.latest_sequence = -1
         self.cue = None
 
-    def offer(self, sequence, item_id, original, translated):
+    def offer(self, sequence, item_id, original, translated, *, preview=False):
         if not translated.strip() or sequence < self.latest_sequence:
             return False
         if (self.cue and sequence == self.cue.sequence and self.cue.translated == translated
-                and self.cue.original == original):
+                and self.cue.original == original and self.cue.preview == preview):
             return False
         self.latest_sequence = sequence
         duration = min(8.0, max(4.0, len(translated) / 8.0))
         now = self.clock()
-        self.cue = CinemaCue(sequence, item_id, original, translated, now + duration, now)
+        self.cue = CinemaCue(sequence, item_id, original, translated, now + duration, now, preview)
         return True
 
     @property
@@ -53,6 +54,7 @@ class CinemaTimeline:
 class CinemaSubtitles(QWidget):
     frame_presented = pyqtSignal(str)
     subtitle_painted = pyqtSignal()
+    preview_painted = pyqtSignal(str)
 
     def __init__(self, config, parent=None, clock=time.monotonic):
         super().__init__(parent)
@@ -62,6 +64,7 @@ class CinemaSubtitles(QWidget):
         self._lines = []
         self._layout_key = None
         self._last_presented = None
+        self._last_preview = None
         self._pages = []
         self._seconds_per_page = 4.0
         self.setFixedHeight(64)
@@ -192,6 +195,12 @@ class CinemaSubtitles(QWidget):
             painter.drawText(QRectF(0, self.height() - 21, self.width(), 18), Qt.AlignCenter,
                              f'{page + 1} / {len(self._pages)}')
         painter.end()
+        if cue.preview:
+            if (cue.item_id != self._last_preview and self._pages and self._pages[page]
+                    and self.isVisible() and not self.window().isMinimized()):
+                self._last_preview = cue.item_id
+                self.preview_painted.emit(cue.item_id)
+            return
         if (cue.item_id and self._last_presented != cue.item_id and self._pages
                 and self._pages[page] and self.isVisible() and not self.window().isMinimized()):
             self._last_presented = cue.item_id
@@ -205,4 +214,5 @@ class CinemaSubtitles(QWidget):
 
     def showEvent(self, event):
         self._last_presented = None
+        self._last_preview = None
         super().showEvent(event)

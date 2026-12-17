@@ -117,6 +117,20 @@ class AudioDeviceCombo(QComboBox):
         self.setMinimumContentsLength(12)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
+    def restore_selection(self, row, config):
+        # The first enumeration can finish after Settings opens. Previewing
+        # another field must never silently select a different audio source.
+        if self.count() == 1:
+            index = getattr(config, "input_device_index", None)
+            name = getattr(config, "input_device_name", "")
+            device_id = getattr(config, "input_device_id", "")
+            if index is not None or name or device_id:
+                self.addItem(name or device_id or f"[{index}]", {
+                    "index": index, "name": name, "device_id": device_id,
+                })
+                row = 1
+        self.setCurrentIndex(row)
+
 
 def size_dialog(dialog, default_width, default_height, min_width, min_height):
     area = dialog.screen().availableGeometry()

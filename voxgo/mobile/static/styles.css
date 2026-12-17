@@ -52,10 +52,11 @@ h2 { font-size: 16px; font-weight: 650; }
 .translation-item:first-child .translated { color: var(--mint); }
 .original { color: var(--muted); font-size: 14px; margin-top: 3px; white-space: pre-wrap; }
 .timestamp { display: block; text-align: right; margin-top: 4px; font-size: 11px; }
-.empty-state { display: grid; place-content: center; min-height: 100%; padding: 20px; color: var(--muted); }
+.empty-state { white-space: pre-line; text-align: center; line-height: 1.8; display: grid; place-content: center; min-height: 100%; padding: 20px; color: var(--muted); }
 footer { flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--line); }
 #connectionInfo { flex: 1 1 100px; overflow-wrap: anywhere; }
 .controls { gap: 7px; }
+.controls[hidden] { display: none; }
 button { min-height: 44px; padding: 0 12px; border: 1px solid #405263; border-radius: 7px; background: #22313e; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 #reconnectButton { background: #1b3735; color: var(--mint); border-color: #365b55; }
 button:hover { border-color: #779aab; }

@@ -91,5 +91,5 @@ class ProxyTranslationTests(unittest.TestCase):
                     self.assertEqual(bool(negotiated), legacy)
                 limit = "max_tokens" if legacy else "max_completion_tokens"
                 self.assertEqual([p[limit] for p in calls[int(legacy):]], [512, 1024])
-                self.assertEqual(len(provider._contexts[("en", "zh")]), 2 if succeeds else 0)
+                self.assertEqual(len(provider.history.messages(("en", "zh"))), 2 if succeeds else 0)
                 self.assertEqual(result.failure_reason, "" if succeeds else "other")

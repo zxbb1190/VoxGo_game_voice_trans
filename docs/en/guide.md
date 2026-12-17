@@ -114,9 +114,16 @@ Important user-facing messages are shown in the overlay, including:
 The settings dialog can enable debug mode. The app writes latency information to `app.log`. Help & Feedback provides a diagnostic preview, manual copying and GitHub Issues. Community buttons appear only when valid invitation URLs are configured. Diagnostics exclude endpoints, keys, device names and local paths; custom model names are not shared. Actual debug logs differ from this template and should be checked for sensitive content before sharing.
 
 ### Mobile View
-1. Keep your PC and phone on the same LAN.
-2. Open `http://PC_IP:8765/mobile` on your phone.
-3. The phone receives translation results in real time.
+
+Starting with 0.7.1, mobile subtitles are off each time VoxGo opens. Use a trusted LAN because the service sends both languages unencrypted.
+
+1. Connect both devices to the same network. Open the QR button on the overlay and select **Enable and show QR code**.
+2. Scan the code to authorize one browser tab. The code expires in two minutes and works once. Keep it private. Opening the base URL alone does not grant access.
+3. Reload or reconnect in that tab. Select **Add phone** to authorize another browser. Generating a new code invalidates the previous unused invitation.
+4. Pausing translation stops new subtitle delivery. **Turn off and disconnect all** or exit VoxGo to revoke access. Pair again next time.
+
+The default application log omits recognized text and translations. Earlier logs
+remain unchanged. The queue prioritizes the three most recent waiting lines. In Fast mode with a single online request and no conversation history, a stalled line can be skipped once it is 10 seconds old, has received no text for 4 seconds, and a newer line has waited at least 1.5 seconds.
 
 ## Translation and configuration
 
@@ -163,6 +170,8 @@ Common OpenAI-compatible examples:
 | Qwen / Alibaba Model Studio | `https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions` | `qwen-plus` |
 | GLM / Zhipu | `https://open.bigmodel.cn/api/paas/v4/chat/completions` | `glm-4.7` |
 | Local model | `http://127.0.0.1:11434/v1/chat/completions` or `http://127.0.0.1:8000/v1/chat/completions` | Use your local model name |
+
+VoxGo automatically requests non-thinking mode for selected endpoint and model combinations, including DeepSeek-V4.1-Flash, Qwen3.5-4B, Qwen3.5-35B-A3B and Xing4.1-Preview on SiliconFlow China. If the provider explicitly rejects the option, VoxGo retries the same model without it. The default Hunyuan model, local servers and unlisted combinations keep their existing requests. GLM-5.3-Flash requires reasoning, which can delay subtitles.
 
 If your provider only gives you a `base_url` ending in `/v1`, you can enter that too. The app will append `/chat/completions` automatically. Real API keys are saved in local `user_settings.json`, which is ignored by Git.
 
@@ -241,13 +250,15 @@ Edit `config.json` or use the overlay settings:
 | `translation.api_key` | API Key for the selected provider; use a Google Cloud Translation API Key in Google mode |
 | `translation.model` | OpenAI-compatible model name, default `tencent/Hunyuan-MT-7B`; unused in Google mode |
 | `translation.endpoint` | OpenAI-compatible endpoint or `/v1` base URL; unused in Google mode |
-| `translation.max_tokens` | Maximum translation output length, default 80 to avoid expansion |
-| `translation.temperature` | Translation randomness, default 0 for faithful and stable subtitles |
+| `translation.incremental_subtitles` | Enabled by default. Fast mode can preview partial translations with an ellipsis on the desktop overlay when using V1 with Hunyuan-MT-7B or Qwen3-30B-A3B-Instruct-2507 at the default SiliconFlow endpoint. History, copying and mobile subtitles use only finished translations. Set to `false` to disable previews |
+| `translation.max_tokens` | Defaults to 512. Legacy 80 migrates to 512. Compatible providers receive `max_completion_tokens` first, falling back to `max_tokens` on explicit rejection. An exhausted default budget with empty output or reasoning can trigger one retry at 1024 |
+| `translation.temperature` | Retained for compatibility. OpenAI-compatible requests omit it and use the provider's sampling defaults |
 | `translation.source_lang` | Fixed recognition language saved from the left title-bar dropdown; codes `en` / `zh` / `ja` / `ko` / `ru` (Beta is a display label, not part of the code) |
 | `translation.target_lang` | Fixed translation target saved from the right title-bar dropdown; codes `en` / `zh` / `ja` / `ko` / `ru` (Beta is a display label, not part of the code) |
-| `translation.context_messages` | Translation history context count, default 0 to avoid stale context pollution and completion |
-| `translation.timeout_seconds` | Single translation request timeout, default 12 seconds; increase it if your provider is slow |
-| `translation.max_concurrent_requests` | Concurrent translation requests, default 2; lower is steadier, higher can make slow providers time out more easily |
+| `translation.context_messages` | Defaults to 0 and stays at 0 in Fast mode. A positive value resends up to this many completed source and translation pairs from the current session and direction to the compatible endpoint. Pausing or changing routes clears history |
+| `translation.subtitle_prompt` | OpenAI-compatible endpoints only. Defaults to `v1`. Optional `v2` specifies one direction in the system message. Whisper, Google and local translation are unaffected |
+| `translation.timeout_seconds` | Total time from speech end through queuing and retries, default 12 seconds |
+| `translation.max_concurrent_requests` | Fast mode defaults to 1. With streaming previews, V1 and Hunyuan-MT-7B or Qwen3-30B-A3B-Instruct-2507 on the default SiliconFlow endpoint, Settings → Translation can allow two simultaneous subtitles. Ultra-low impact stays at 1 |
 
 ## Troubleshooting
 
@@ -298,7 +309,8 @@ If subtitles are missing, open **Settings → Help & Feedback → Automatic diag
 
 ### Translation Latency Is High
 - Enable debug mode in the gear settings, reproduce once, then use "Submit Feedback" to copy the latest latency data.
-- Fast / Game Performance uses CPU int8, a base-level model, one worker and one translation request at a time. Switching back to CPU selects Fast and 2 threads. Choose 1–4 threads in Settings → Speech. The classic overlay and cinema subtitles share this setting.
+- Fast / Game Performance uses CPU int8, a base-level model, one worker and one translation request at a time by default. Switching back to CPU selects Fast and 2 threads. Choose 1–4 threads in Settings → Speech. The classic overlay and cinema subtitles share this setting.
+- Help & Feedback shows translation queue time and time to first text for the latest streamed subtitle. If queue time is high, try “Translate up to two subtitles at once”. Time to first text includes network and provider delays. Parallel requests can finish out of order and may be slower under load.
 - Choosing an NVIDIA GPU or automatically detecting CUDA selects Balanced. Fast and CPU thread controls are disabled with an explanation. When auto detection uses CPU, you can adjust the thread count.
 - If voice is almost entirely English, enable Pure English to use `base.en`, which is usually faster than multilingual `base`; the model downloads on first use.
 - Check network connectivity and provider speed.
@@ -309,7 +321,7 @@ If subtitles are missing, open **Settings → Help & Feedback → Automatic diag
 - Allow port `8765` through Windows Firewall.
 - Keep the phone and PC on the same LAN.
 - If the phone shows 502, first open `http://127.0.0.1:8765/mobile` on the PC. If that works, check the phone URL, proxy, or firewall.
-- Use the URL shown by the overlay QR code/startup notice, not a browser proxy address.
+- If prompted to pair, generate a new QR code on the desktop and scan it.
 
 ## Performance
 

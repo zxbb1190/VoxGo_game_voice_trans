@@ -151,10 +151,8 @@ def run_full_pipeline(samples, preset: str, recognizer, *, trace=False,
             "voxgo.audio.capture", "voxgo.asr.pipeline", "voxgo.asr.whisper_engine"
         })
 
-        # Observe the real queue operations without changing the production
-        # queue policy. The worker calls get(); internal priority scans use
-        # get_nowait(), so the latter are not mistaken for worker dequeues.
-        original_put_nowait = pipeline._queue.put_nowait
+        # Observe admission and worker consumption on the production scheduler.
+        original_offer = pipeline._queue.offer
         original_get = pipeline._queue.get
 
         def queue_item_details(item):
@@ -165,10 +163,13 @@ def run_full_pipeline(samples, preset: str, recognizer, *, trace=False,
                 "labels": list(getattr(item, "candidate_labels", ()) or ()),
             }
 
-        def observe_put(item):
-            original_put_nowait(item)
+        def observe_offer(item):
+            dropped = original_offer(item)
+            if dropped is item:
+                return dropped
             queue_events.append({"action": "enqueue", "seconds_from_start": time.perf_counter() - replay_started,
                                  "queue_size_after": pipeline._queue.qsize(), **queue_item_details(item)})
+            return dropped
 
         def observe_get(*args, **kwargs):
             item = original_get(*args, **kwargs)
@@ -176,7 +177,7 @@ def run_full_pipeline(samples, preset: str, recognizer, *, trace=False,
                                  "queue_size_after": pipeline._queue.qsize(), **queue_item_details(item)})
             return item
 
-        pipeline._queue.put_nowait = observe_put
+        pipeline._queue.offer = observe_offer
         pipeline._queue.get = observe_get
 
     def on_segment(segment, source_seconds):

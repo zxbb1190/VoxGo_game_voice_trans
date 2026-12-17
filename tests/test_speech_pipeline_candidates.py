@@ -460,6 +460,101 @@ class SpeechPipelineCandidateTest(unittest.TestCase):
         self.assertTrue(pipeline._queue.empty())
         self.assertEqual(stats["dropped_speech"], 1)
 
+    def test_english_fast_defers_a_fresh_complete_short_turn_once_during_cooldown(self):
+        pipeline, stats, _ = self._pipeline(FakeRecognizer())
+        cfg = WhisperConfig(source_language="en", active_model_size="base", experimental_english_fast=True,
+                            language="auto", device="cpu", beam_size=1)
+        segment = _segment(duration_seconds=1.08, voice_duration_seconds=.6, peak_rms_dbfs=-24,
+                           confirmed_silence_seconds=.36, vad_confidence=.55)
+        item = SpeechWorkItem(segment=segment, trace=LatencyTrace("", 100, 0, latency_mode="fast"),
+                              short_segment=True, source_lang="en", whisper_language="auto",
+                              whisper_config_snapshot=cfg)
+        policy = pipeline._mode_policy(pipeline._config_getter())
+        pipeline._last_transcription_finished_at = 99.9
+        with patch("voxgo.asr.pipeline.time.time", return_value=100):
+            pipeline._enqueue_with_backpressure(item, policy)
+            self.assertIs(pipeline._busy_weak_buffer.pending, item)
+            self.assertTrue(pipeline._queue.empty())
+            pipeline._flush_busy_weak_buffer(100.1)
+            self.assertTrue(pipeline._queue.empty())
+        with patch("voxgo.asr.pipeline.time.time", return_value=100.3):
+            pipeline._flush_busy_weak_buffer(100.3)
+            self.assertIs(pipeline._queue.get_nowait(), item)
+            self.assertFalse(pipeline._busy_weak_buffer.has_pending())
+            self.assertEqual(stats["dropped_speech"], 0)
+        pipeline._last_transcription_finished_at = 100.9
+        with patch("voxgo.asr.pipeline.time.time", return_value=101):
+            pipeline._enqueue_with_backpressure(item, policy, protect_busy_weak=False)
+            with patch.object(item, "low_confidence", True):
+                pipeline._enqueue_with_backpressure(item, policy)
+            with patch.object(item.trace, "speech_detected_at", 98):
+                pipeline._enqueue_with_backpressure(item, policy)
+            with patch.object(cfg, "experimental_english_fast", False):
+                pipeline._enqueue_with_backpressure(item, policy)
+            self.assertFalse(pipeline._busy_weak_buffer.has_pending())
+            self.assertTrue(pipeline._queue.empty())
+            self.assertEqual(stats["dropped_speech"], 4)
+
+    def test_english_fast_protects_a_short_ending_with_confirmed_trailing_silence(self):
+        from voxgo.asr.quiet_speech import can_wait_for_cooldown, closed_short_turn
+
+        pipeline, stats, _ = self._pipeline(FakeRecognizer())
+        cfg = WhisperConfig(source_language="en", active_model_size="base", experimental_english_fast=True,
+                            language="auto", device="cpu", beam_size=1)
+        segment = _segment(duration_seconds=1.44, voice_duration_seconds=.72, peak_rms_dbfs=-15,
+                           confirmed_silence_seconds=.36, vad_confidence=.50)
+        self.assertFalse(closed_short_turn(segment))  # Decoder eligibility is unchanged.
+        for field, value in (("duration_seconds", 1.8), ("voice_duration_seconds", .24),
+                             ("confirmed_silence_seconds", .24), ("vad_confidence", .49),
+                             ("peak_rms_dbfs", -31), ("energy_threshold_dbfs", -22)):
+            with self.subTest(field=field), patch.object(segment, field, value):
+                self.assertFalse(can_wait_for_cooldown(segment))
+        item = SpeechWorkItem(segment=segment, trace=LatencyTrace("", 100, 0, latency_mode="fast"),
+                              short_segment=True, source_lang="en", whisper_language="auto",
+                              whisper_config_snapshot=cfg)
+        policy = pipeline._mode_policy(pipeline._config_getter())
+        pipeline._last_transcription_finished_at = 100 - policy.weak_cooldown_seconds + .04
+        pipeline._busy_weak_buffer.timeout_seconds = .01
+        with patch("voxgo.asr.pipeline.time.time", return_value=100):
+            pipeline._enqueue_with_backpressure(item, policy)
+            pipeline._flush_busy_weak_buffer(100.02)
+            self.assertIs(pipeline._busy_weak_buffer.pending, item)
+            self.assertTrue(pipeline._queue.empty())
+        with patch("voxgo.asr.pipeline.time.time", return_value=100.05):
+            pipeline._flush_busy_weak_buffer(100.05)
+            self.assertIs(pipeline._queue.get_nowait(), item)
+            self.assertFalse(pipeline._busy_weak_buffer.has_pending())
+            self.assertEqual(stats["dropped_speech"], 0)
+
+    def test_level_change_in_busy_slot_observes_cooldown_without_restarting_age(self):
+        from voxgo.asr.quiet_speech import can_wait_for_cooldown
+
+        pipeline, stats, _ = self._pipeline(FakeRecognizer())
+        cfg = WhisperConfig(source_language="en", active_model_size="base", experimental_english_fast=True,
+                            language="auto", device="cpu", beam_size=1)
+        segment = _segment(reason="speech_level_change", duration_seconds=.84, voice_duration_seconds=.72,
+                           peak_rms_dbfs=-23, energy_threshold_dbfs=-30, vad_confidence=6/7)
+        self.assertTrue(can_wait_for_cooldown(segment))
+        for field, value in (("reason", "forced"), ("voice_duration_seconds", .48),
+                             ("vad_confidence", .6), ("peak_rms_dbfs", -25)):
+            with self.subTest(field=field), patch.object(segment, field, value):
+                self.assertFalse(can_wait_for_cooldown(segment))
+        item = SpeechWorkItem(segment=segment, trace=LatencyTrace("", 100, 0, latency_mode="fast"),
+                              short_segment=True, source_lang="en", whisper_language="auto",
+                              whisper_config_snapshot=cfg)
+        policy = pipeline._mode_policy(pipeline._config_getter())
+        pipeline._buffer_busy_weak_candidate(item, policy, 100.)
+        pipeline._last_transcription_finished_at = 100.55
+        with patch("voxgo.asr.pipeline.time.time", return_value=100.6):
+            pipeline._flush_busy_weak_buffer(100.6)
+            self.assertIs(pipeline._busy_weak_buffer.pending, item)
+            self.assertAlmostEqual(pipeline._busy_weak_buffer.age_seconds(100.6), .6)
+        with patch("voxgo.asr.pipeline.time.time", return_value=101):
+            pipeline._flush_busy_weak_buffer(101)
+            self.assertIs(pipeline._queue.get_nowait(), item)
+            self.assertFalse(pipeline._busy_weak_buffer.has_pending())
+            self.assertEqual(stats["dropped_speech"], 0)
+
     def test_low_impact_cooldown_keeps_strong_candidate(self):
         recognizer = FakeRecognizer("push")
         pipeline, stats, seen = self._pipeline(recognizer)
@@ -697,8 +792,7 @@ class SpeechPipelineCandidateTest(unittest.TestCase):
     def test_queue_full_with_strong_candidate_drops_older_weak_candidate(self):
         recognizer = FakeRecognizer("push")
         pipeline, stats, _seen = self._pipeline(recognizer)
-        pipeline._queue_size = 2
-        pipeline._queue = __import__("queue").Queue(maxsize=2)
+        pipeline._ensure_queue_capacity(2)
         weak = SpeechWorkItem(
             segment=_segment(voice_duration_seconds=0.15),
             trace=LatencyTrace("", 1.0, 1.0),
@@ -757,8 +851,7 @@ class SpeechPipelineCandidateTest(unittest.TestCase):
     def test_queue_full_with_only_strong_segments_drops_current_weak_candidate(self):
         recognizer = FakeRecognizer("push")
         pipeline, stats, _seen = self._pipeline(recognizer)
-        pipeline._queue_size = 2
-        pipeline._queue = __import__("queue").Queue(maxsize=2)
+        pipeline._ensure_queue_capacity(2)
         strong_one = SpeechWorkItem(
             segment=_segment(duration_seconds=1.0, voice_duration_seconds=0.9, peak_rms_dbfs=-24.0),
             trace=LatencyTrace("", 1.0, 1.0),

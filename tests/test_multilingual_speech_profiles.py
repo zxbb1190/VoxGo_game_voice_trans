@@ -38,7 +38,14 @@ class SpeechLanguageProfilesTest(unittest.TestCase):
                     with self.subTest(source=source,target=target,pure=pure):
                         config=configured(source,target,pure)
                         before=copy.deepcopy(asdict(config))
-                        self.assertIs(effective_speech_config(config),config)
+                        effective=effective_speech_config(config)
+                        if source=='en':
+                            self.assertEqual(effective.audio.speech_strategy,'english_incremental')
+                            self.assertIs(effective.whisper,config.whisper)
+                            for key,value in before['audio'].items():
+                                self.assertEqual(getattr(effective.audio,key),value)
+                        else:
+                            self.assertIs(effective,config)
                         self.assertEqual(asdict(config),before)
                         self.assertEqual(asdict(config.audio),asdict(legacy.audio))
                         self.assertEqual(asdict(config.whisper),asdict(legacy.whisper))
@@ -65,7 +72,7 @@ class SpeechLanguageProfilesTest(unittest.TestCase):
                 config.whisper.multilingual_asr_strategy='legacy'
                 migrate_runtime_defaults(config,preserve_existing_audio_tuning=False)
                 sync_language_flow(config);apply_language_runtime_policy(config)
-                self.assertIs(effective_speech_config(config),config)
+                self.assertEqual(effective_speech_config(config).audio.speech_strategy,'english_incremental')
                 self.assertEqual(asdict(config.audio),original_audio)
                 self.assertEqual(asdict(config.whisper),original_whisper)
 

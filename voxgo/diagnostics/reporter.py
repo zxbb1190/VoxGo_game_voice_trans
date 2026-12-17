@@ -19,11 +19,13 @@ class DiagnosticsReporter:
         logger.add(
             log_target,
             level="INFO",
+            diagnose=False,
             format="<green>{time:HH:mm:ss}</green> | <level>{level: <8}</level> | <level>{message}</level>",
         )
         logger.add(
             log_dir / "app.log",
             level="INFO",
+            diagnose=False,
             rotation="2 MB",
             retention=3,
             encoding="utf-8",

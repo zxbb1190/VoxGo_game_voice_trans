@@ -2,23 +2,57 @@ let ws = null;
 let reconnectAttempts = 0;
 let reconnectTimer = null;
 
+// A fragment never belongs to the HTTP request. Discard it before connecting.
+let invitation = window.location.hash.slice(1);
+const sessionKey = "voxgo.mobile.session";
+let credential = "";
+if (invitation) {
+    history.replaceState(null, "", window.location.pathname);
+} else {
+    try { credential = sessionStorage.getItem(sessionKey) || ""; } catch {}
+}
+
+function storeSession(value) {
+    credential = value;
+    try {
+        if (value) sessionStorage.setItem(sessionKey, value);
+        else sessionStorage.removeItem(sessionKey);
+    } catch {} // Private browsing can restrict storage. Reconnect in memory.
+}
+
+function showPairingHelp() {
+    invitation = "";
+    storeSession("");
+    clearTranslations();
+    updateStatus("disconnected", "等待配对");
+    document.querySelector(".controls").hidden = true;
+    document.getElementById("emptyState").textContent = "在电脑浮窗中开启手机字幕\n用手机扫描一次性二维码";
+    document.getElementById("lastUpdate").textContent = "—";
+    updateConnectionInfo("二维码失效时，请在电脑上重新生成。");
+}
+
 const maxReconnectAttempts = 10;
 const reconnectDelay = 3000;
 
 function connect() {
     clearTimeout(reconnectTimer);
+    if (!invitation && !credential) {
+        showPairingHelp();
+        return;
+    }
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const host = window.location.host;
     const wsUrl = `${protocol}//${host}/ws`;
 
+    document.querySelector(".controls").hidden = false;
     updateStatus("disconnected", "连接中");
     ws = new WebSocket(wsUrl);
 
     ws.onopen = function () {
-        console.log("WebSocket 连接成功");
-        updateStatus("connected", "已连接");
-        updateConnectionInfo("已连接到服务器");
-        reconnectAttempts = 0;
+        updateConnectionInfo("正在验证配对…");
+        ws.send(JSON.stringify(invitation
+            ? { type: "pair", token: invitation }
+            : { type: "resume", token: credential }));
     };
 
     ws.onmessage = function (event) {
@@ -34,7 +68,11 @@ function connect() {
             addTranslation(data);
             updateLastUpdate();
         } else if (data.type === "connected") {
-            updateConnectionInfo(data.message || "已连接到服务器");
+            invitation = "";
+            storeSession(data.session);
+            reconnectAttempts = 0;
+            updateStatus("connected", "已连接");
+            updateConnectionInfo("已配对，可在电脑端关闭");
         }
     };
 
@@ -43,7 +81,11 @@ function connect() {
         updateStatus("disconnected", "连接错误");
     };
 
-    ws.onclose = function () {
+    ws.onclose = function (event) {
+        if (event.code === 4403 || event.code === 1012) {
+            showPairingHelp();
+            return;
+        }
         console.log("WebSocket 连接关闭");
         updateStatus("disconnected", "连接断开");
 
@@ -75,14 +117,22 @@ function addTranslation(data) {
         <div class="timestamp">${formatTime(data.timestamp || Date.now() / 1000)}</div>
     `;
 
-    container.insertBefore(item, container.firstChild);
+    // A slower provider response belongs below any newer caption already shown.
+    let before = container.firstChild;
+    if (Number.isSafeInteger(data.sequence)) {
+        item.dataset.sequence = String(data.sequence);
+        before = Array.from(container.children).find(
+            node => !node.dataset.sequence || Number(node.dataset.sequence) < data.sequence
+        ) || null;
+    }
+    container.insertBefore(item, before);
 
     const items = container.querySelectorAll(".translation-item");
     if (items.length > 20) {
         container.removeChild(items[items.length - 1]);
     }
 
-    container.scrollTop = 0;
+    if (item === container.firstChild) container.scrollTop = 0;
 }
 
 function clearTranslations() {
@@ -92,7 +142,7 @@ function clearTranslations() {
 
 function reconnect() {
     if (ws) {
-        ws.onclose = null;
+        ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
         ws.close();
         ws = null;
     }
@@ -127,15 +177,27 @@ function escapeHtml(text) {
 }
 
 window.addEventListener("load", function () {
-    document.getElementById("clearButton").addEventListener("click", clearTranslations);
+    document.getElementById("clearButton").addEventListener("click", () => {
+        if (credential) clearTranslations();
+        else showPairingHelp();
+    });
     document.getElementById("reconnectButton").addEventListener("click", reconnect);
     connect();
+});
+
+window.addEventListener("hashchange", function () {
+    if (!window.location.hash) return;
+    invitation = window.location.hash.slice(1);
+    history.replaceState(null, "", window.location.pathname);
+    storeSession("");
+    clearTranslations();
+    reconnect();
 });
 
 window.addEventListener("beforeunload", function () {
     clearTimeout(reconnectTimer);
     if (ws) {
-        ws.onclose = null;
+        ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
         ws.close();
     }
 });

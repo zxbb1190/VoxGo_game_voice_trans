@@ -229,6 +229,7 @@ class WhisperConfig:
     target_rms_dbfs: float = -20.0
     max_gain_db: float = 12.0
     min_gain_rms_dbfs: float = -50.0
+    experimental_english_fast: bool = False
 
 
 @dataclass
@@ -268,6 +269,7 @@ class SpeechRecognizer:
         device_fallback_callback: Optional[Callable[[str, str], None]] = None,
         inference_device_callback: Optional[Callable[[str], None]] = None,
         english_fast_path_used: Optional[Callable[[], None]] = None,
+        *, transcription_adapter=None,
     ):
         self.config = config or WhisperConfig()
         if self.config.vad_parameters is None:
@@ -277,6 +279,7 @@ class SpeechRecognizer:
         self._device_fallback_callback = device_fallback_callback
         self._inference_device_callback = inference_device_callback
         self._english_fast_path_used = english_fast_path_used
+        self._transcription_adapter = transcription_adapter
         self._model: Optional[WhisperModel] = None
         self._model_path: Optional[str] = None
         self._loaded_model_size: str = ""
@@ -958,6 +961,7 @@ class SpeechRecognizer:
         sample_rate: int = 44100,
         language_override: str = None,
         config_override=None,
+        *, closed_short=False, incremental=False,
     ) -> TranscriptionResult:
         """将音频字节转录为文字，并返回 Whisper 检测到的语言。"""
         self._apply_pending_config(config_override)
@@ -969,6 +973,10 @@ class SpeechRecognizer:
 
         # 重采样到 16kHz（Whisper 要求）
         audio_array = self._resample_to_16k(audio_array, sample_rate)
+        # Supply left context to the decoder without delaying capture or
+        # borrowing any samples from the preceding speaker.
+        if incremental and closed_short and .90 <= len(audio_array) / 16000 <= 1.5:
+            audio_array = np.pad(audio_array, (3840, 0))
         audio_array = self._normalize_for_transcription(audio_array)
 
         # 转录
@@ -980,7 +988,10 @@ class SpeechRecognizer:
         language = None if configured_language in (None, "", "auto") else configured_language
         initial_prompt = self._initial_prompt()
         try:
-            result = self._transcribe_audio_array(audio_array, language, initial_prompt)
+            options = {"closed_short": True} if closed_short else {}
+            if incremental:
+                options["incremental"] = True
+            result = self._transcribe_audio_array(audio_array, language, initial_prompt, **options)
         except Exception as e:
             if self.runtime_device == "cuda" and self._is_cuda_transcription_runtime_error(e):
                 logger.warning("CUDA transcription failed; falling back to CPU for this session: {}", e)
@@ -1009,9 +1020,29 @@ class SpeechRecognizer:
         audio_array: np.ndarray,
         language: Optional[str],
         initial_prompt: Optional[str],
+        *, closed_short=False, incremental=False,
     ) -> TranscriptionResult:
         start_time = time.time()
-        segments, info = self._model.transcribe(
+        model = self._model
+        if self._transcription_adapter is not None:
+            model = self._transcription_adapter(model, self.config, self._runtime_device)
+        elif incremental and language is None:
+            # Each snapshot gets its own encoding. Share it only within this
+            # call, with strict (>= .90) English detection or native fallback.
+            from voxgo.asr.encoder_reuse import EncoderReuse, supports_english_fast
+            if supports_english_fast(self.config, self._runtime_device):
+                model = EncoderReuse(enabled=True)(model, self.config, self._runtime_device)
+        elif getattr(self.config, "experimental_english_fast", False) is True and language is None:
+            from voxgo.asr.encoder_reuse import experimental_english_model
+            model = experimental_english_model(model, self.config, self._runtime_device, closed_short=closed_short)
+        decode_options = {}
+        if incremental and len(audio_array) <= 2 * 16000:
+            # Cap pathological decoding on brief bursts. Keep enough room
+            # for the existing repetition detector and ordinary repetitions.
+            decode_options["max_new_tokens"] = 96
+            if closed_short and language == "en" and len(audio_array) < .90 * 16000:
+                decode_options["without_timestamps"] = True
+        segments, info = model.transcribe(
             audio_array,
             language=language,
             beam_size=self.config.beam_size,
@@ -1022,7 +1053,8 @@ class SpeechRecognizer:
             temperature=self.config.temperature,
             no_speech_threshold=self.config.no_speech_threshold,
             log_prob_threshold=self.config.log_prob_threshold,
-            compression_ratio_threshold=self.config.compression_ratio_threshold
+            compression_ratio_threshold=self.config.compression_ratio_threshold,
+            **decode_options,
         )
 
         # 合并所有片段

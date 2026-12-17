@@ -4,7 +4,7 @@
 """
 
 import argparse
-import copy
+from functools import cached_property, partial
 import os
 import signal
 import sys
@@ -12,6 +12,11 @@ import threading
 import time
 from pathlib import Path
 from typing import Optional
+
+# NumPy loads OpenBLAS on first import. Its independent pool otherwise uses
+# every logical CPU for Whisper's small mel matrices, even with CPU affinity.
+# Respect explicit overrides and leave CTranslate2's inference threads alone.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 from voxgo.runtime.dll_paths import configure_local_dll_paths
 from voxgo.runtime.instance import claim_desktop, watch_activation
@@ -21,23 +26,24 @@ configure_local_dll_paths()
 from loguru import logger
 
 from voxgo.app_info import APP_NAME, APP_VERSION
-from voxgo.audio.capture import AudioConfig, LATENCY_MODE_BALANCED, LATENCY_MODE_FAST, audio_source_signature
+from voxgo.audio.capture import AudioConfig, LATENCY_MODE_BALANCED, LATENCY_MODE_FAST
 from voxgo.asr.whisper_engine import (
     ModelDownloadProgress,
     SpeechRecognizer,
     WhisperConfig,
-    normalize_model_download_endpoint,
-    normalize_model_download_source,
 )
-from voxgo.asr.language_profiles import effective_speech_config, audio_runtime_signature
+from voxgo.asr.language_profiles import effective_speech_config
 from voxgo.translation import (
     TranslationConfig,
-    normalize_translation_provider,
     should_skip_translation_for_language,
 )
 from voxgo.update.checker import UpdateSettings
 from voxgo.update.patch_client import displayed_version
 from voxgo.i18n import language_label, normalize_ui_language, ui_text
+from voxgo.config.manager import (
+    RuntimeSettings, recognition_snapshot, translation_snapshot,
+)
+from voxgo.runtime.session import SessionManager
 from voxgo.config.loader import (
     apply_language_runtime_policy,
     load_config as load_app_config,
@@ -51,7 +57,6 @@ from voxgo.config.schema import (
     HotkeyConfig,
     OverlayConfig,
     RuntimeConfig,
-    normalize_whisper_device as _normalize_whisper_device,
 )
 from voxgo.mobile.runtime import MobileRuntime
 from voxgo.update.runtime import UpdateRuntime
@@ -63,7 +68,7 @@ from voxgo.runtime.cuda_runtime import (
     has_local_cuda_runtime,
     resolve_cuda_runtime_download_url,
 )
-from voxgo.runtime.events import AppNotice, EventBus, TranscriptReady, TranslationReady
+from voxgo.runtime.events import AppNotice, EventBus, TranscriptReady, TranslationPreview, TranslationReady
 from voxgo.runtime.hotkeys import HotkeyManager
 from voxgo.runtime.priority import (
     apply_game_friendly_process_priority,
@@ -111,7 +116,7 @@ class VoxGoApp:
         self._speech_recognizer: Optional[SpeechRecognizer] = None
         self._overlay = None
         self._mobile = MobileRuntime(
-            self._notify_user,
+            partial(self._dispatch, self._notify_user),
             self._write_crash_report,
             lambda: self._stopping,
             on_view_connected=lambda: self._analytics_call("record_mobile_view_connected"),
@@ -122,10 +127,10 @@ class VoxGoApp:
         self._audio = AudioRuntime(
             self._speech_runtime_config,
             self._on_speech_detected,
-            self._notify_user,
+            partial(self._dispatch, self._notify_user),
             self._write_crash_report,
             benchmark_options=self._benchmark_audio,
-            on_source_lost=self._on_audio_source_lost,
+            on_source_lost=partial(self._dispatch, self._on_audio_source_lost),
         )
         self._updates = UpdateRuntime(
             APP_VERSION,
@@ -140,8 +145,6 @@ class VoxGoApp:
         self._startup_signals = None
         self._backend_ready = False
         self._running = False
-        self._paused = False
-        self._stopping = False
         self._shutdown_state = "idle"
         self._shutdown_thread = None
         self._shutdown_timer = None
@@ -151,49 +154,13 @@ class VoxGoApp:
         self._pending_notices = []
         self._event_bus = EventBus()
         self._event_bus.subscribe(AppNotice, self._handle_app_notice)
-        self._event_bus.subscribe(TranscriptReady, self._handle_transcript_ready)
-        self._event_bus.subscribe(TranslationReady, self._handle_translation_ready)
+        self._event_bus.subscribe(TranscriptReady, partial(self._dispatch, self._handle_transcript_ready))
+        self._event_bus.subscribe(TranslationPreview, partial(self._dispatch, self._handle_translation_preview))
+        self._event_bus.subscribe(TranslationReady, partial(self._dispatch, self._handle_translation_ready))
         self._latency_traces = {}
         self._visible_latency = VisibleSubtitleLatency()
         self._last_latency_summary = {}
-        self._last_audio_device = (
-            self.config.audio.input_device_id,
-            self.config.audio.input_device_index,
-            self.config.audio.input_device_name,
-            self.config.audio.latency_mode,
-            self.config.audio.chunk_duration_ms,
-            self.config.audio.speech_threshold_blocks,
-            self.config.audio.silence_limit_blocks,
-            self.config.audio.max_buffer_blocks,
-            self.config.audio.max_speech_seconds,
-            self.config.audio.pre_roll_ms,
-            self.config.audio.speech_idle_timeout_ms,
-        )
-        self._last_translation_settings = (
-            normalize_translation_provider(self.config.translation.provider),
-            self.config.translation.api_key,
-            self.config.translation.model,
-            self.config.translation.endpoint,
-            self.config.translation.local_model,
-        )
-        self._last_language_flow = (
-            self.config.translation.source_lang,
-            self.config.translation.target_lang,
-        )
-        self._last_speech_audio_signature = audio_runtime_signature(self.config)
-        self._last_audio_source = audio_source_signature(self.config.audio)
-        self._last_multilingual_asr_strategy = getattr(self.config.whisper, "multilingual_asr_strategy", "legacy")
-        self._language_flow_revision = 1
-        self._last_whisper_device = _normalize_whisper_device(self.config.whisper.device)
-        self._last_model_download_source = (
-            normalize_model_download_source(
-                getattr(self.config.whisper, "model_download_source", "modelscope"),
-                getattr(self.config.whisper, "model_download_endpoint", ""),
-            ),
-            normalize_model_download_endpoint(
-                getattr(self.config.whisper, "model_download_endpoint", "")
-            ),
-        )
+        self._refresh_cached_settings()
         self._pending_model_download_progress = None
         self._stats = {
             "audio_chunks": 0, "speech_detected": 0,
@@ -209,12 +176,12 @@ class VoxGoApp:
         )
         self._translation.set_language_revision_getter(lambda: self._language_flow_revision)
         self._speech_pipeline = SpeechPipeline(
-            self._speech_runtime_config,
+            lambda: self._settings.speech,
             lambda: self._speech_recognizer,
             self._event_bus,
             self._stats,
             lambda: self._running,
-            lambda: self._paused,
+            lambda: self._session.blocked,
             self._next_translation_item_id,
             self._latency_traces,
             self._notify_user,
@@ -336,51 +303,49 @@ class VoxGoApp:
             self.config.audio.latency_mode,
         )
 
+    @cached_property
+    def _session(self):
+        return SessionManager(self._reset_session)
+
+    # Compatibility views for the live check, tray and headless integrations.
+    @property
+    def _language_flow_revision(self):
+        return self._session.revision
+
+    @_language_flow_revision.setter
+    def _language_flow_revision(self, revision):
+        self._session.revision = revision
+
+    @property
+    def _paused(self):
+        return self._session.paused
+
+    @_paused.setter
+    def _paused(self, paused):
+        self._session.paused = paused
+
+    @property
+    def _stopping(self):
+        return self._session.stopping
+
+    @_stopping.setter
+    def _stopping(self, stopping):
+        self._session.stopping = stopping
+
     def _translation_config_snapshot(self, source_lang: str = "", target_lang: str = "") -> TranslationConfig:
-        base = self.config.translation
-        snapshot = TranslationConfig(
-            provider=getattr(base, "provider", TranslationConfig.provider),
-            api_key=getattr(base, "api_key", TranslationConfig.api_key),
-            model=getattr(base, "model", TranslationConfig.model),
-            proxy_mode=getattr(base, "proxy_mode", TranslationConfig.proxy_mode),
-            proxy_host=getattr(base, "proxy_host", TranslationConfig.proxy_host),
-            proxy_port=getattr(base, "proxy_port", TranslationConfig.proxy_port),
-            endpoint=getattr(base, "endpoint", TranslationConfig.endpoint),
-            max_tokens=getattr(base, "max_tokens", TranslationConfig.max_tokens),
-            temperature=getattr(base, "temperature", TranslationConfig.temperature),
-            source_lang=source_lang or getattr(base, "source_lang", TranslationConfig.source_lang),
-            target_lang=target_lang or getattr(base, "target_lang", TranslationConfig.target_lang),
-            context_messages=getattr(base, "context_messages", TranslationConfig.context_messages),
-            timeout_seconds=getattr(base, "timeout_seconds", TranslationConfig.timeout_seconds),
-            max_concurrent_requests=getattr(
-                base,
-                "max_concurrent_requests",
-                TranslationConfig.max_concurrent_requests,
-            ),
-            skip_language_mismatch=getattr(base, "skip_language_mismatch", TranslationConfig.skip_language_mismatch),
-            language_gate_min_probability=getattr(
-                base,
-                "language_gate_min_probability",
-                TranslationConfig.language_gate_min_probability,
-            ),
-            language_gate_short_text_min_probability=getattr(
-                base,
-                "language_gate_short_text_min_probability",
-                TranslationConfig.language_gate_short_text_min_probability,
-            ),
-            language_gate_short_text_chars=getattr(
-                base,
-                "language_gate_short_text_chars",
-                TranslationConfig.language_gate_short_text_chars,
-            ),
-            enable_local_phrase_cache=getattr(
-                base,
-                "enable_local_phrase_cache",
-                TranslationConfig.enable_local_phrase_cache,
-            ),
-            local_phrase_cache=getattr(base, "local_phrase_cache", TranslationConfig.local_phrase_cache),
-        )
-        return snapshot
+        return translation_snapshot(self.config.translation, source_lang, target_lang)
+
+    def _reset_session(self, reason):
+        if getattr(self, "_overlay", None) and hasattr(self._overlay, "clear_previews"):
+            self._overlay.clear_previews()
+        if getattr(self, "_translation", None):
+            self._translation.clear_context()
+        audio_blocks, speech_items = self._clear_realtime_buffers(reason)
+        logger.info("session reset: revision={}, reason={}, audio_blocks={}, speech_items={}",
+                    self._session.revision, reason, audio_blocks, speech_items)
+
+    def _language_direction(self):
+        return self.config.translation.source_lang, self.config.translation.target_lang
 
     def _handle_language_flow_changed(self, source_lang: str, target_lang: str):
         from voxgo.languages import translation_direction_error, whisper_model_error
@@ -390,15 +355,6 @@ class VoxGoApp:
         if capability_error:
             self._notify_user("语言能力限制 / Language limitation", capability_error, "状态")
         previous_model = self._current_recognizer_model_size()
-        self._language_flow_revision += 1
-        self._translation.clear_context()
-        self._translation.set_language_revision_getter(lambda: self._language_flow_revision)
-        self._speech_pipeline.reset_for_language_switch(
-            source_lang,
-            target_lang,
-            self._language_flow_revision,
-        )
-        cleared_audio_blocks = self._audio.clear_pending_audio()
         current_model = self._effective_whisper_model_size()
         if self._speech_recognizer and previous_model and current_model != previous_model:
             self._queue_recognizer_config()
@@ -410,11 +366,10 @@ class VoxGoApp:
         elif self._speech_recognizer:
             self._queue_recognizer_config()
         logger.info(
-            "language flow changed: revision={}, direction={}->{}, cleared_audio_blocks={}",
+            "language flow changed: revision={}, direction={}->{}",
             self._language_flow_revision,
             source_lang,
             target_lang,
-            cleared_audio_blocks,
         )
 
     def _speech_runtime_config(self):
@@ -453,43 +408,7 @@ class VoxGoApp:
         return self._effective_whisper_model_size()
 
     def _refresh_cached_settings(self):
-        self._last_speech_audio_signature = audio_runtime_signature(self.config)
-        self._last_audio_source = audio_source_signature(self.config.audio)
-        self._last_multilingual_asr_strategy = getattr(self.config.whisper, "multilingual_asr_strategy", "legacy")
-        self._last_audio_device = (
-            self.config.audio.input_device_id,
-            self.config.audio.input_device_index,
-            self.config.audio.input_device_name,
-            self.config.audio.latency_mode,
-            self.config.audio.chunk_duration_ms,
-            self.config.audio.speech_threshold_blocks,
-            self.config.audio.silence_limit_blocks,
-            self.config.audio.max_buffer_blocks,
-            self.config.audio.max_speech_seconds,
-            self.config.audio.pre_roll_ms,
-            self.config.audio.speech_idle_timeout_ms,
-        )
-        self._last_translation_settings = (
-            normalize_translation_provider(self.config.translation.provider),
-            self.config.translation.api_key,
-            self.config.translation.model,
-            self.config.translation.endpoint,
-            self.config.translation.local_model,
-        )
-        self._last_language_flow = (
-            self.config.translation.source_lang,
-            self.config.translation.target_lang,
-        )
-        self._last_whisper_device = _normalize_whisper_device(self.config.whisper.device)
-        self._last_model_download_source = (
-            normalize_model_download_source(
-                getattr(self.config.whisper, "model_download_source", "modelscope"),
-                getattr(self.config.whisper, "model_download_endpoint", ""),
-            ),
-            normalize_model_download_endpoint(
-                getattr(self.config.whisper, "model_download_endpoint", "")
-            ),
-        )
+        self._settings = RuntimeSettings.capture(self.config)
 
     def _setup_logging(self):
         self._diagnostics.setup_logging()
@@ -524,8 +443,24 @@ class VoxGoApp:
         else:
             self._pending_notices.append((original, message))
 
+    def _dispatch(self, handler, *args):
+        signals = getattr(self, "_startup_signals", None)
+        if signals:
+            signals.dispatch.emit(partial(handler, *args))
+        else:
+            handler(*args)
+
+    def _accept_event(self, event):
+        if self._session.accepts(getattr(event, "language_revision", 0)):
+            return True
+        self._latency_traces.pop(event.trace_id, None)
+        if self._overlay and isinstance(event, TranslationReady):
+            self._overlay.remove_translation(event.trace_id)
+        self._stats["skipped_translations"] = self._stats.get("skipped_translations", 0) + 1
+        return False
+
     def _handle_transcript_ready(self, event: TranscriptReady):
-        if self._stopping:
+        if not self._accept_event(event):
             return
         self._stats["transcriptions"] += 1
         self._speech_pipeline.remember_transcript(event.text)
@@ -537,23 +472,6 @@ class VoxGoApp:
         event_revision = int(getattr(event, "language_revision", 0) or 0)
         source_lang = getattr(event, "source_lang", "") or getattr(self.config.translation, "source_lang", "")
         target_lang = getattr(event, "target_lang", "") or getattr(self.config.translation, "target_lang", "")
-        if event_revision and event_revision != self._language_flow_revision:
-            if trace:
-                trace.translation_started_at = time.time()
-                trace.translation_finished_at = trace.translation_started_at
-                self._latency_traces.pop(event.trace_id, None)
-            self._stats["skipped_translations"] = self._stats.get("skipped_translations", 0) + 1
-            logger.info(
-                "translation skipped: stale_language_flow, item_revision={}, current_revision={}, snapshot={}->{}, current={}->{}, text={}",
-                event_revision,
-                self._language_flow_revision,
-                source_lang or "unknown",
-                target_lang or "unknown",
-                getattr(self.config.translation, "source_lang", "") or "unknown",
-                getattr(self.config.translation, "target_lang", "") or "unknown",
-                event.text[:80],
-            )
-            return
         gate_config = self._translation_config_snapshot(source_lang, target_lang)
         skip_reason = should_skip_translation_for_language(
             event.text,
@@ -569,12 +487,12 @@ class VoxGoApp:
                 self._latency_traces.pop(event.trace_id, None)
             self._stats["skipped_translations"] = self._stats.get("skipped_translations", 0) + 1
             logger.info(
-                "translation skipped: {}, detected={}, expected={}, prob={:.2f}, text={}",
+                "translation skipped: {}, detected={}, expected={}, prob={:.2f}, chars={}",
                 skip_reason,
                 event.language or "unknown",
                 source_lang or "unknown",
                 float(language_probability or 0.0),
-                event.text[:80],
+                len(event.text),
             )
             return
         if self._overlay:
@@ -606,24 +524,15 @@ class VoxGoApp:
             trace,
         )
 
+    def _handle_translation_preview(self, event: TranslationPreview):
+        if (self._session.accepts(event.language_revision) and self._overlay
+                and event.trace_id in self._latency_traces):
+            self._overlay.preview_translation(event.trace_id, event.text)
+
     def _handle_translation_ready(self, event: TranslationReady):
-        if self._stopping:
+        if not self._accept_event(event):
             return
-        event_revision = int(getattr(event, "language_revision", 0) or 0)
-        if event_revision and event_revision != self._language_flow_revision:
-            self._latency_traces.pop(event.trace_id, None)
-            if self._overlay and hasattr(self._overlay, "remove_translation"):
-                self._overlay.remove_translation(event.trace_id)
-            self._stats["skipped_translations"] = self._stats.get("skipped_translations", 0) + 1
-            logger.info(
-                "translation result ignored: stale_language_flow, item_revision={}, current_revision={}, source={}, target={}, text={}",
-                event_revision,
-                self._language_flow_revision,
-                event.source_lang or "unknown",
-                event.target_lang or "unknown",
-                event.original[:80],
-            )
-            return
+        event_revision = getattr(event, "language_revision", 0)
         translated = event.translated
         is_notice = translated.startswith("[翻译") or translated.startswith("[未翻译]")
         experience = getattr(self, "_first_success", None)
@@ -632,6 +541,8 @@ class VoxGoApp:
                 event.trace_id, event_revision or self._language_flow_revision, translated,
                 translated if is_notice else ("翻译结果为空 / Empty translation" if not translated.strip() else ""))
         if is_notice:
+            # Error notices remove drafts without producing a final subtitle paint.
+            getattr(self, "_latency_traces", {}).pop(event.trace_id, None)
             if translated.startswith("[翻译"):
                 self._stats["errors"] += 1
             if self._overlay:
@@ -648,9 +559,13 @@ class VoxGoApp:
                 logger.info("更新浮窗翻译")
                 self._overlay.update_translation(event.trace_id, translated, copyable=True)
 
+        # Qt delivery is synchronous here. A late, history-only result has no
+        # visible overlay callback and must not be counted as a first paint.
+        getattr(self, "_latency_traces", {}).pop(event.trace_id, None)
         if self._mobile.server and not is_notice:
             from voxgo.ui.chinese_text import recognition_display_text
-            self._broadcast_to_mobile(recognition_display_text(event.original, event.source_lang), translated)
+            self._broadcast_to_mobile(recognition_display_text(event.original, event.source_lang),
+                                      translated, event.trace_id)
 
     def _notify_model_download_progress(self, progress: ModelDownloadProgress):
         if getattr(self, "_stopping", False):
@@ -808,30 +723,26 @@ class VoxGoApp:
 
     def _clear_realtime_buffers(self, reason: str) -> tuple:
         audio_blocks = self._audio.clear_pending_audio()
-        speech_items = self._speech_pipeline.clear_pending_work(reason)
+        speech_items = self._speech_pipeline.reset_for_language_switch(
+            *self._language_direction(), self._session.revision)
         return audio_blocks, speech_items
 
     def _on_audio_source_lost(self):
-        self._language_flow_revision += 1
-        self._translation.clear_context()
-        self._speech_pipeline.reset_for_language_switch(
-            self.config.translation.source_lang, self.config.translation.target_lang,
-            self._language_flow_revision)
-        self._audio.clear_pending_audio()
+        self._session.reset("audio_source_lost")
 
     def _setup_hotkeys(self):
-        self._hotkeys.setup(
-            self.config.hotkeys,
-            {
-                "toggle_overlay": self._toggle_overlay,
-                "clear_history": self._clear_history,
-                "toggle_translation": self._toggle_translation,
-                "toggle_lock": self._toggle_lock,
-                "toggle_compact": self._toggle_compact_mode,
-                "toggle_display_mode": self._toggle_display_mode,
-                "hold_history": self._hold_history,
-            },
-        )
+        handlers = {
+            "toggle_overlay": self._toggle_overlay,
+            "clear_history": self._clear_history,
+            "toggle_translation": self._toggle_translation,
+            "toggle_lock": self._toggle_lock,
+            "toggle_compact": self._toggle_compact_mode,
+            "toggle_display_mode": self._toggle_display_mode,
+            "hold_history": self._hold_history,
+        }
+        self._hotkeys.setup(self.config.hotkeys, {
+            name: partial(self._dispatch, handler) for name, handler in handlers.items()
+        })
 
     def _remove_hotkeys(self):
         self._hotkeys.remove_all()
@@ -864,21 +775,12 @@ class VoxGoApp:
     def _toggle_translation(self):
         if getattr(self, "_stopping", False):
             return
-        self._paused = not self._paused
+        self._session.toggle_pause()
         self._sync_analytics_activity()
-        audio_blocks, speech_items = self._clear_realtime_buffers(
-            "translation_paused" if self._paused else "translation_resumed"
-        )
         logger.info(f"翻译{'暂停' if self._paused else '恢复'}")
         if self._overlay:
             self._overlay.set_paused(self._paused)
         self._sync_tray_state()
-        logger.info(
-            "translation toggle cleared realtime buffers: paused={}, audio_blocks={}, speech_items={}",
-            self._paused,
-            audio_blocks,
-            speech_items,
-        )
         ui_language = self._ui_language()
         self._notify_user(
             ui_text(ui_language, "翻译状态", "Translation Status"),
@@ -935,6 +837,16 @@ class VoxGoApp:
             backend_ready = pyqtSignal()
             backend_failed = pyqtSignal(str)
             auto_cpu_fallback = pyqtSignal()
+            dispatch = pyqtSignal(object)
+
+            @pyqtSlot(object)
+            def deliver(self, callback):
+                if self._owner._stopping:
+                    return
+                try:
+                    callback()
+                except Exception as exc:
+                    logger.error("Failed to deliver a desktop event: {}", type(exc).__name__)
 
             def __init__(self, owner):
                 super().__init__()
@@ -953,6 +865,7 @@ class VoxGoApp:
                 app = self._owner
                 if app.config.whisper.device == "auto" and app._speech_recognizer.runtime_device == "cpu":
                     app.config.whisper.auto_cpu_fallback = True
+                    app._refresh_cached_settings()
                     if app._overlay and app._overlay._settings_dialog:
                         app._overlay._settings_dialog.refresh_recognition_controls()
 
@@ -970,6 +883,7 @@ class VoxGoApp:
             self._qt_app.setWindowIcon(QIcon(str(icon_path)))
         self._app_icon = QIcon(str(icon_path)) if icon_path.exists() else QIcon()
         self._startup_signals = StartupSignals(self)
+        self._startup_signals.dispatch.connect(self._startup_signals.deliver, Qt.QueuedConnection)
         self._startup_signals.auto_cpu_fallback.connect(self._startup_signals.update_auto_cpu_controls, Qt.QueuedConnection)
         self._startup_signals.backend_ready.connect(
             self._startup_signals.finish_backend_startup,
@@ -979,14 +893,11 @@ class VoxGoApp:
             self._startup_signals.handle_backend_startup_failure,
             Qt.QueuedConnection,
         )
-        mobile_url = self._mobile.get_mobile_url()
-        if mobile_url:
-            self.config.overlay.mobile_url = mobile_url
         self._overlay = GameOverlay(
             config=self.config.overlay,
             hotkeys=self.config.hotkeys,
             audio_config=self.config.audio,
-            translation_config=self.config.translation,
+            translation_config=translation_snapshot(self.config.translation),
             audio_devices=[],
             whisper_config=self.config.whisper,
             app_config=self.config.app,
@@ -997,6 +908,8 @@ class VoxGoApp:
             get_last_latency_summary=self._get_last_latency_summary,
             on_settings_changed=self._apply_overlay_settings,
             on_audio_devices_refresh=self._list_audio_devices,
+            mobile_status=self._mobile.status,
+            mobile_action=lambda action: self._mobile.request(action, self.config.websocket),
             on_update_check_requested=self._request_update_check,
             on_update_version_ignored=self._ignore_update_version,
             on_pause_toggle_requested=self._toggle_translation,
@@ -1127,6 +1040,10 @@ class VoxGoApp:
 
     def _start_backend_after_setup(self):
         from voxgo.network import configure_proxy
+        # The setup wizard edits the overlay's private settings.
+        edited = getattr(getattr(self, "_overlay", None), "translation_config", None)
+        if isinstance(edited, TranslationConfig):
+            self.config.translation = translation_snapshot(edited)
         configure_proxy(self.config.translation)
         self._setup_attempted = True
         self._sync_language_flow()
@@ -1157,12 +1074,11 @@ class VoxGoApp:
         """Gate work immediately; keep Qt responsive while services are stopped."""
         if getattr(self, "_shutdown_state", "idle") in ("stopping", "complete") or (getattr(self, "_shutdown_thread", None) and self._shutdown_thread.is_alive()):
             return
-        self._stopping = True
+        self._session.stop()
         experience = getattr(self, "_first_success", None)
         if experience:
             experience.stop()
         self._audio.cancel_recovery()
-        self._paused = True
         self._running = False
         self._shutdown_state = "stopping"
         self._analytics_call('stop')
@@ -1298,8 +1214,7 @@ class VoxGoApp:
             "Force quit this VoxGo process? Unsaved changes may be lost."),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if answer == QMessageBox.Yes:
-            self._stopping = True
-            self._paused = True
+            self._session.stop()
             self._running = False
             self._translation.begin_shutdown()
             os._exit(1)
@@ -1389,9 +1304,6 @@ class VoxGoApp:
             update_config,
         )
 
-    def _start_mobile(self):
-        self._mobile.start(self.config.websocket)
-
     def _start_backend_thread(self):
         if self._stopping:
             return
@@ -1410,7 +1322,7 @@ class VoxGoApp:
         try:
             self._notify_user("语音识别模型", "正在后台加载 Whisper 模型，首次运行可能需要等待", "状态")
             self._speech_recognizer = SpeechRecognizer(
-                copy.deepcopy(self._speech_runtime_config().whisper),
+                recognition_snapshot(self._speech_runtime_config().whisper),
                 self._notify_model_download_progress,
                 self._notify_recognition_device_fallback,
                 inference_device_callback=lambda device: self._analytics_call("record_asr_device", device),
@@ -1423,6 +1335,7 @@ class VoxGoApp:
                                   self._speech_recognizer._effective_model_size())
                 self.config.whisper.local_files_only = False
                 self._speech_recognizer.config.local_files_only = False
+                self._refresh_cached_settings()
             self._translation.initialize(self.config.translation)
             self._speech_recognizer.initialize()
             if self._stopping:
@@ -1468,7 +1381,8 @@ class VoxGoApp:
                 ui_text(self._ui_language(),
                     "当前方向: {0} → {1}\n手机端: {2}", "Direction: {0} → {1}\nMobile: {2}").format(
                         language_label(self.config.translation.source_lang, self._ui_language()),
-                        language_label(self.config.translation.target_lang, self._ui_language()), self._mobile.get_mobile_url()),
+                        language_label(self.config.translation.target_lang, self._ui_language()),
+                        self._mobile.get_mobile_url() or ui_text(self._ui_language(), "关闭", "Off")),
                 "状态",
             )
         except Exception:
@@ -1512,17 +1426,25 @@ class VoxGoApp:
         self._start_backend_thread()
 
     def _start_audio_capture(self, notice_title: str = "音频捕获已启动", reuse_noise_gate: bool = False):
-        self._audio.start(notice_title, reuse_noise_gate=reuse_noise_gate)
+        self._audio.request_start(
+            notice_title, reuse_noise_gate, partial(self._dispatch, self._audio_start_failed))
 
-    def _restart_audio_capture(self, reuse_noise_gate: bool = False):
-        def _handle_error(exc):
+    def _audio_start_failed(self, exc):
+        if not self._stopping:
             self._stats["errors"] += 1
             self._show_audio_startup_warning(exc)
 
-        self._audio.restart(_handle_error, reuse_noise_gate=reuse_noise_gate)
+    def _restart_audio_capture(self, reuse_noise_gate: bool = False):
+        self._start_audio_capture("音频设置已更新", reuse_noise_gate)
 
     def _list_audio_devices(self):
-        return self._audio.list_devices()
+        self._audio.request_devices(partial(self._dispatch, self._audio_devices_ready))
+        return getattr(self, "_cached_devices", [])
+
+    def _audio_devices_ready(self, devices):
+        self._cached_devices = devices
+        if self._overlay and not self._stopping:
+            self._overlay.apply_audio_devices(devices)
 
     def _refresh_overlay_audio_devices(self):
         if self._overlay and not self._stopping:
@@ -1539,7 +1461,7 @@ class VoxGoApp:
             f"音频采集未启动。请在设置中检查所选应用或播放设备，再打开帮助与反馈 → 自动检测。\n{exc}",
             f"Audio capture could not start. Check the selected app or playback device in Settings, then open Help & Feedback → Automatic diagnostics.\n{exc}")
         self._write_crash_report("音频采集启动失败", exc, detail)
-        logger.exception(detail)
+        logger.error("Audio capture failed: {}", type(exc).__name__)
         self._notify_user("音频采集未启动", detail, "错误")
 
     def _next_translation_item_id(self) -> str:
@@ -1570,7 +1492,7 @@ class VoxGoApp:
 
     def _on_overlay_updated(self, item_id: str):
         trace = self._latency_traces.pop(item_id, None)
-        if not trace:
+        if not trace or not trace.translation_finished_at or not self._session.accepts(trace.language_revision):
             return
         trace.overlay_updated_at = time.time()
         self._last_latency_summary = trace.summary_ms()
@@ -1604,15 +1526,19 @@ class VoxGoApp:
         return {**(self._visible_latency.last_painted_stages or self._last_latency_summary or {}),
                 **self._visible_latency.summary()}
 
-    def _broadcast_to_mobile(self, original: str, translated: str):
-        self._mobile.broadcast_translation(original, translated)
+    def _broadcast_to_mobile(self, original: str, translated: str, item_id: str = ""):
+        revision = self._session.revision
+        ordinal = item_id.removeprefix("translation-")
+        self._mobile.broadcast_translation(
+            original, translated, sequence=int(ordinal) if ordinal.isdecimal() else None,
+            current=lambda: self._session.accepts(revision))
 
     def _process_audio_tick(self):
         self._sync_analytics_activity()
-        self._audio.process_tick(self._running, self._paused)
+        self._audio.process_tick(self._running, self._session.blocked)
 
     def _print_banner(self):
-        print_startup_banner(self.config, self._mobile.get_mobile_url())
+        print_startup_banner(self.config, self._mobile.get_mobile_url() or "关闭")
 
     def _record_first_run_stage(self, stage):
         try:
@@ -1641,7 +1567,6 @@ class VoxGoApp:
         logger.info("正在启动...")
         normal_exit = False
         try:
-            self._start_mobile()
             self._start_qt()
             if getattr(self.config.app, "setup_completed", False):
                 self._notify_user(
@@ -1686,8 +1611,7 @@ class VoxGoApp:
         worker = getattr(self, "_shutdown_thread", None)
         if worker and worker.is_alive():
             return
-        self._stopping = True
-        self._paused = True
+        self._session.stop()
         self._running = False
         self._translation.begin_shutdown()
         if self._audio_timer:

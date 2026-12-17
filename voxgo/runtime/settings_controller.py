@@ -1,6 +1,9 @@
+from contextlib import nullcontext
+
 from loguru import logger
 
-from voxgo.audio.capture import AudioConfig, LATENCY_MODE_BALANCED, LATENCY_MODE_FAST, normalize_latency_mode, audio_source_signature
+from voxgo.audio.capture import AudioConfig, LATENCY_MODE_BALANCED, LATENCY_MODE_FAST, normalize_latency_mode
+from voxgo.config.manager import RuntimeSettings, translation_snapshot
 from voxgo.config.models import DEFAULT_CPU_THREADS
 from voxgo.runtime.cuda_runtime import uses_gpu_profile
 from voxgo.i18n import UI_LANGUAGE_ZH, language_label, normalize_ui_language, ui_text, localize_text
@@ -23,7 +26,6 @@ from voxgo.translation import (
     TranslationConfig,
     normalize_translation_provider,
 )
-from voxgo.asr.language_profiles import audio_runtime_signature
 
 
 class OverlaySettingsController:
@@ -41,22 +43,8 @@ class OverlaySettingsController:
         update_config: UpdateSettings,
     ):
         app = self._app
-        previous_device = app._last_audio_device
-        previous_source = getattr(app, "_last_audio_source", audio_source_signature(app.config.audio))
-        previous_translation = app._last_translation_settings
-        previous_whisper_device = app._last_whisper_device
-        previous_whisper_model = app._current_recognizer_model_size()
-        previous_language_flow = app._last_language_flow
-        previous_language_runtime = (
-            previous_language_flow[0],
-            previous_language_flow[1],
-            getattr(app.config.whisper, "language", "auto"),
-            previous_whisper_model,
-            bool(getattr(app.config.whisper, "pure_english_environment", False)),
-            (getattr(app, "_last_multilingual_asr_strategy", getattr(app.config.whisper, "multilingual_asr_strategy", "legacy"))
-             if previous_language_flow[0] in {"ja", "ko", "ru"} else ""),
-        )
-        previous_model_download_source = app._last_model_download_source
+        previous = app._settings
+        previous_whisper_device = previous.device
         previous_update = (
             bool(getattr(app.config.update, "enabled", True)),
             normalize_update_channel(getattr(app.config.update, "channel", "stable")),
@@ -77,12 +65,7 @@ class OverlaySettingsController:
             getattr(app.config.app, "language", UI_LANGUAGE_ZH)
         )
         current_ui_language = app.config.app.language
-        app.config.translation = translation_config
-        from voxgo.network import configure_proxy
-        configure_proxy(translation_config)
-        app.config.translation.provider = normalize_translation_provider(
-            app.config.translation.provider
-        )
+        app.config.translation = translation_snapshot(translation_config)
         app.config.update = update_config or app.config.update or UpdateSettings()
         self._apply_whisper_settings(whisper_config)
         self._apply_audio_settings(audio_config)
@@ -91,7 +74,7 @@ class OverlaySettingsController:
             if current_whisper_device == "cuda" and not app._prepare_cuda_runtime_for_gpu_selection(current_ui_language):
                 current_whisper_device = normalize_whisper_device(previous_whisper_device)
                 whisper_config.device = app.config.whisper.device = current_whisper_device
-                audio_config.latency_mode = app.config.audio.latency_mode = previous_device[3]
+                audio_config.latency_mode = app.config.audio.latency_mode = previous.speech.audio.latency_mode
             elif uses_gpu_profile(current_whisper_device, app.config.whisper.auto_cpu_fallback):
                 app.config.audio.latency_mode = LATENCY_MODE_BALANCED
                 app.config.whisper.compute_type = "auto"
@@ -101,91 +84,44 @@ class OverlaySettingsController:
         app._migrate_runtime_defaults(app.config, preserve_existing_audio_tuning=False)
         current_language_flow = app._sync_language_flow()
         app._sync_whisper_vad_limit()
-        current_whisper_model = app._effective_whisper_model_size()
-        current_language_runtime = (
-            current_language_flow[0],
-            current_language_flow[1],
-            getattr(app.config.whisper, "language", "auto"),
-            current_whisper_model,
-            bool(getattr(app.config.whisper, "pure_english_environment", False)),
-            (getattr(app.config.whisper, "multilingual_asr_strategy", "legacy")
-             if current_language_flow[0] in {"ja", "ko", "ru"} else ""),
-        )
-        defer_recognizer_config = False
-        if app._speech_recognizer:
-            if hasattr(app, "_queue_recognizer_config"):
-                defer_recognizer_config = True
-            else:
-                app._speech_recognizer.config = app.config.whisper
-                if previous_whisper_model and current_whisper_model != previous_whisper_model:
-                    app._speech_recognizer.cleanup()
-            if previous_whisper_model and current_whisper_model != previous_whisper_model:
-                logger.info(
-                    "Whisper model will reload after settings update: {} -> {}",
-                    previous_whisper_model,
-                    current_whisper_model,
-                )
-        app._translation.update_config(app.config.translation)
+        current = RuntimeSettings.capture(app.config)
+        audio_changed = current.audio != previous.audio or current.source != previous.source
+        language_changed = current.language != previous.language
+        invalidate = language_changed or audio_changed or current.route != previous.route
+        # Keep both worker snapshots until the old session is invalidated.
+        with app._session.change("settings") if invalidate else nullcontext():
+            from voxgo.network import configure_proxy
+            configure_proxy(app.config.translation)
+            app._settings = current
+            app._translation.update_config(app.config.translation)
+            if language_changed:
+                app._handle_language_flow_changed(*current_language_flow)
+            elif app._speech_recognizer:
+                app._queue_recognizer_config()
+            if app._running and audio_changed:
+                app._restart_audio_capture(reuse_noise_gate=current.source == previous.source)
+
         if app._overlay:
-            app._overlay.translation_config = app.config.translation
+            app._overlay.translation_config = translation_snapshot(app.config.translation)
             app._overlay.refresh_translation_mode()
         app._setup_hotkeys()
         app._save_user_settings()
         if hasattr(app, "_analytics_call"):
             app._analytics_call("refresh_consent")
             app._analytics_call("record_english_fast_path", app.config.whisper.pure_english_environment)
-        current_device = (
-            app.config.audio.input_device_id,
-            app.config.audio.input_device_index,
-            app.config.audio.input_device_name,
-            app.config.audio.latency_mode,
-            app.config.audio.chunk_duration_ms,
-            app.config.audio.speech_threshold_blocks,
-            app.config.audio.silence_limit_blocks,
-            app.config.audio.max_buffer_blocks,
-            app.config.audio.max_speech_seconds,
-            app.config.audio.pre_roll_ms,
-            app.config.audio.speech_idle_timeout_ms,
-        )
-        current_translation = (
-            normalize_translation_provider(app.config.translation.provider),
-            app.config.translation.api_key,
-            app.config.translation.model,
-            app.config.translation.endpoint,
-            app.config.translation.local_model,
-        )
-        current_model_download_source = (
-            normalize_model_download_source(
-                getattr(app.config.whisper, "model_download_source", "modelscope"),
-                getattr(app.config.whisper, "model_download_endpoint", ""),
-            ),
-            normalize_model_download_endpoint(
-                getattr(app.config.whisper, "model_download_endpoint", "")
-            ),
-        )
+        current_model_download_source = current.download
         current_update = (
             bool(getattr(app.config.update, "enabled", True)),
             normalize_update_channel(getattr(app.config.update, "channel", "stable")),
         )
-        speech_signature = audio_runtime_signature(app.config)
-        current_source = audio_source_signature(app.config.audio)
-        speech_audio_changed = (getattr(app, "_last_speech_audio_signature", speech_signature) != speech_signature)
-        if app._running and (current_device != previous_device or speech_audio_changed):
-            if current_language_runtime == previous_language_runtime:
-                app._on_audio_source_lost()
-            app._clear_realtime_buffers("audio_source_changed")
-            app._restart_audio_capture(reuse_noise_gate=current_source == previous_source)
-        if current_language_runtime != previous_language_runtime:
-            app._handle_language_flow_changed(current_language_flow[0], current_language_flow[1])
+        if language_changed:
             app._notify_user(
                 ui_text(current_ui_language, "语言方向已更新", "Language Direction Updated"),
                 f"{language_label(current_language_flow[0], current_ui_language)} -> "
                 f"{language_label(current_language_flow[1], current_ui_language)}",
                 ui_text(current_ui_language, "状态", "Status"),
             )
-        elif defer_recognizer_config:
-            app._queue_recognizer_config()
-        if current_translation != previous_translation:
+        if current.route != previous.route:
             self._notify_translation_settings(current_ui_language)
         if current_whisper_device != previous_whisper_device:
             app._notify_user(
@@ -193,7 +129,7 @@ class OverlaySettingsController:
                 localize_text(current_ui_language, WHISPER_DEVICE_NAMES[current_whisper_device]),
                 ui_text(current_ui_language, "状态", "Status"),
             )
-        if current_model_download_source != previous_model_download_source:
+        if current_model_download_source != previous.download:
             app._notify_user(
                 ui_text(current_ui_language, "模型下载源已更新", "Model Download Source Updated"),
                 ui_text(
@@ -226,14 +162,6 @@ class OverlaySettingsController:
                 ),
                 ui_text(current_ui_language, "状态", "Status"),
             )
-        app._last_audio_device = current_device
-        app._last_speech_audio_signature = speech_signature
-        app._last_audio_source = current_source
-        app._last_multilingual_asr_strategy = getattr(app.config.whisper, "multilingual_asr_strategy", "legacy")
-        app._last_translation_settings = current_translation
-        app._last_language_flow = current_language_flow
-        app._last_whisper_device = current_whisper_device
-        app._last_model_download_source = current_model_download_source
         app._sync_tray_state()
         self._log_settings(overlay_config, hotkey_config, current_language_flow,
                            current_whisper_device, current_model_download_source)

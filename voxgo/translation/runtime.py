@@ -6,12 +6,17 @@ from typing import Optional
 
 from loguru import logger
 
+from voxgo.config.manager import translation_snapshot
+from voxgo.runtime.scheduler import (
+    SkipTranslation, TranslationJob, TranslationScheduler, TranslationTicket, begin_translation_request,
+)
 from voxgo.runtime.priority import apply_game_friendly_thread_priority
-from voxgo.runtime.events import TranslationReady
+from voxgo.runtime.events import TranslationPreview, TranslationReady
 from voxgo.runtime.work_items import LatencyTrace
 from voxgo.translation import (
     GameTranslator,
     TranslationConfig,
+    TranslationResult,
     clean_translation_output,
     should_skip_translation_for_language,
 )
@@ -28,6 +33,7 @@ class TranslationRuntime:
         self._language_revision_getter = lambda: 0
         self._shutdown_requested = threading.Event()
         self._pending_lock = threading.RLock()
+        self._scheduler = TranslationScheduler()
         self._pending = set()
         self._fallback_loops = set()
         self._request_generation = 0
@@ -55,21 +61,24 @@ class TranslationRuntime:
     def initialize(self, config: TranslationConfig):
         if self._shutdown_requested.is_set():
             return
-        self.client = GameTranslator(config)
+        self.client = GameTranslator(translation_snapshot(config))
         if self._shutdown_requested.is_set():
             return
         self.start_loop()
 
     def update_config(self, config: TranslationConfig):
         if self.client:
-            self.client.config = config
+            self.client.config = translation_snapshot(config)
 
     def clear_context(self):
         # Invalidate submissions that have not started, and cancel only tasks
         # belonging to the previous context. New-flow requests are not touched.
         with self._pending_lock:
             self._request_generation += 1
+            waiting = self._scheduler.reset()
             tasks = tuple(self._active_translations)
+        for job in waiting:
+            self._discard_translation(job.item_id)
         for task in tasks:
             loop = task.get_loop()
             try:
@@ -119,63 +128,105 @@ class TranslationRuntime:
             source_lang = ""
             target_lang = ""
             language_revision = 0
+        trace = trace or self._latency_traces.get(item_id)
         with self._pending_lock:
-            request_generation = self._request_generation
-        if self.loop and self.loop.is_running():
-            future = asyncio.run_coroutine_threadsafe(
-                self._translate_and_publish(
-                    item_id,
-                    text,
-                    detected_language,
-                    trace,
-                    language_probability,
-                    source_lang,
-                    target_lang,
-                    language_revision,
-                    request_generation=request_generation,
-                ),
-                self.loop,
-            )
-            with self._pending_lock:
-                self._pending.add(future)
-                if self._shutdown_requested.is_set():
-                    future.cancel()
-            future.add_done_callback(
-                lambda done, current_item_id=item_id: self._handle_task_done(
-                    current_item_id,
-                    done,
-                )
-            )
-            return
-
-        def _run():
             try:
-                self._run_in_private_event_loop(
-                    self._translate_and_publish(
-                        item_id,
-                        text,
-                        detected_language,
-                        trace,
-                        language_probability,
-                        source_lang,
-                        target_lang,
-                        language_revision,
-                        request_generation=request_generation,
-                    )
-                )
-            except asyncio.CancelledError:
-                pass
-            except Exception as exc:
-                self._handle_error(item_id, exc)
+                job = self._job(item_id, text, detected_language, trace, language_probability,
+                                source_lang, target_lang, language_revision)
+                dropped = self._scheduler.offer(job)
+            except SkipTranslation as exc:
+                self._discard_translation(item_id, str(exc))
+                return
+            if dropped is not None:
+                self._discard_translation(dropped.item_id, "overload")
+            if not self._scheduler.needs_worker(job):
+                return
+            # A worker takes its payload only once the loop runs. Even if the
+            # loop stalls, newer speech can replace old jobs without spawning tasks.
+            generation = self._request_generation
+            coro = self._drain_translations(job.cached, generation)
+            try:
+                if self.loop and self.loop.is_running():
+                    future = asyncio.run_coroutine_threadsafe(coro, self.loop)
+                    self._pending.add(future)
+                    future.add_done_callback(lambda done: self._handle_task_done(item_id, done))
+                else:
+                    threading.Thread(target=self._fallback, args=(coro,),
+                                     name="translation-fallback", daemon=True).start()
+            except RuntimeError:
+                coro.close()
+                self._scheduler.finish_worker(job.cached)
+                self._scheduler.waiting.remove(job)
+                self._discard_translation(item_id)
 
-        threading.Thread(target=_run, name="translation-fallback", daemon=True).start()
+    def _fallback(self, coro):
+        try:
+            self._run_in_private_event_loop(coro)
+        except asyncio.CancelledError:
+            pass
+
+    async def _drain_translations(self, cached, generation):
+        while True:
+            with self._pending_lock:
+                if generation != self._request_generation or self._shutdown_requested.is_set():
+                    return
+                job = self._scheduler.take(cached)
+                if job is None:
+                    self._scheduler.finish_worker(cached)
+                    return
+                if self._scheduler.stale_waiter(job):
+                    self._scheduler.release(job)
+                    self._discard_translation(job.item_id, "expired")
+                    continue
+            try:
+                with self._scheduler.watch_stall(job, self._pending_lock):
+                    await self._translate_and_publish(job.item_id, job.text, job.detected_language,
+                                                      job.trace, job.probability, language_revision=job.revision,
+                                                      reservation=job)
+            except asyncio.CancelledError:
+                if generation != self._request_generation or self._shutdown_requested.is_set():
+                    raise
+                # A provider can cancel just its own request. Keep serving the queue.
+            except Exception as exc:
+                self._handle_error(job.item_id, exc)
+
+    def _job(self, item_id, text, detected, trace, probability, source, target, revision, generation=None):
+        if generation is None:
+            generation = self._request_generation
+        revision = revision or getattr(trace, "language_revision", 0)
+        config = self._config_snapshot(
+            source or getattr(trace, "source_lang", ""),
+            target or getattr(trace, "target_lang", ""),
+        )
+
+        def current():
+            return (not self._shutdown_requested.is_set()
+                    and generation == self._request_generation
+                    and not self._is_stale_language_flow(revision))
+
+        start = (getattr(trace, "voice_end_monotonic", 0)
+                 or getattr(trace, "detected_monotonic", 0) or time.monotonic())
+        ticket = TranslationTicket(start + float(config.timeout_seconds), current)
+        if isinstance(trace, LatencyTrace):
+            trace.translation_queued_monotonic = time.monotonic()
+            ticket.trace = trace
+        if (config.incremental_subtitles and config.provider == "openai_compatible"
+                and getattr(trace, "latency_mode", "") == "fast" and self._overlay_getter() is not None):
+            def preview(partial):
+                self._event_bus.publish(TranslationPreview(item_id, partial, revision))
+            ticket.preview = preview
+        cached = isinstance(self.client, GameTranslator) and self.client.has_cached_phrase(text, detected, config)
+        return TranslationJob(item_id, text, detected, trace, probability, revision, config, ticket, cached, start)
 
     def begin_shutdown(self):
         """Stop admission immediately and cancel submitted network requests."""
         self._shutdown_requested.set()
         with self._pending_lock:
+            waiting = self._scheduler.reset()
             pending = tuple(self._pending)
             loops = tuple(self._fallback_loops)
+        for job in waiting:
+            self._discard_translation(job.item_id)
         for future in pending:
             future.cancel()
         for loop in loops:
@@ -249,67 +300,56 @@ class TranslationRuntime:
         language_revision: int = 0,
         *,
         request_generation=None,
+        reservation=None,
     ):
         task = asyncio.current_task()
-        with self._pending_lock:
-            stale = (request_generation is not None
-                     and request_generation != self._request_generation)
-            if not stale:
-                self._active_translations[task] = item_id
-        if stale:
-            self._discard_cancelled_translation(item_id)
-            return
+        trace = trace or self._latency_traces.get(item_id)
         try:
+            with self._pending_lock:
+                if reservation is None:
+                    reservation = self._job(item_id, text, detected_language, trace, language_probability,
+                                            source_lang, target_lang, language_revision, request_generation)
+                    previous = self._scheduler.claim_direct(reservation, task)
+                    if previous is not None:
+                        self._active_translations.pop(previous, None)
+                        previous.cancel()
+                ticket, config = reservation.ticket, reservation.config
+                ticket.remaining()
+                self._active_translations[task] = item_id
             await self._translate_current(
                 item_id, text, detected_language, trace, language_probability,
-                source_lang, target_lang, language_revision,
+                language_revision or getattr(trace, "language_revision", 0), config, ticket,
             )
+        except SkipTranslation as exc:
+            self._discard_translation(item_id, str(exc))
         except asyncio.CancelledError:
-            self._discard_cancelled_translation(item_id)
+            if reservation is not None and reservation.ticket.superseded:
+                self._discard_translation(item_id, "stalled" if reservation.ticket.stalled else "overload")
+                return
+            self._discard_translation(item_id)
             raise
         finally:
             with self._pending_lock:
                 self._active_translations.pop(task, None)
+                if reservation is not None:
+                    self._scheduler.release(reservation)
 
-    def _discard_cancelled_translation(self, item_id):
+    def _discard_translation(self, item_id, reason="cancelled"):
+        key = f"translation_{reason}"
+        self._stats[key] = self._stats.get(key, 0) + 1
         self._latency_traces.pop(item_id, None)
         self._remove_overlay_item(item_id)
         self._stats["skipped_translations"] = self._stats.get("skipped_translations", 0) + 1
 
     async def _translate_current(
-        self, item_id, text, detected_language="", trace=None,
-        language_probability=0.0, source_lang="", target_lang="",
-        language_revision=0,
+        self, item_id, text, detected_language, trace,
+        language_probability, language_revision, config, ticket,
     ):
-        if self._shutdown_requested.is_set():
-            return
         if not self.client:
             raise RuntimeError("翻译器未初始化")
         t0 = time.time()
-        trace = trace or self._latency_traces.get(item_id)
         if trace:
             trace.translation_started_at = t0
-            source_lang = source_lang or getattr(trace, "source_lang", "")
-            target_lang = target_lang or getattr(trace, "target_lang", "")
-            language_revision = language_revision or int(getattr(trace, "language_revision", 0) or 0)
-        config = self._config_snapshot(source_lang, target_lang)
-        if self._shutdown_requested.is_set():
-            return
-        if self._is_stale_language_flow(language_revision):
-            if trace:
-                trace.translation_finished_at = time.time()
-            self._latency_traces.pop(item_id, None)
-            self._remove_overlay_item(item_id)
-            self._stats["skipped_translations"] = self._stats.get("skipped_translations", 0) + 1
-            logger.info(
-                "translation skipped: stale_language_flow, item_revision={}, current_revision={}, snapshot={}->{}, text={}",
-                language_revision,
-                int(self._language_revision_getter() or 0),
-                source_lang or "unknown",
-                target_lang or "unknown",
-                text[:80],
-            )
-            return
         skip_reason = should_skip_translation_for_language(
             text,
             getattr(config, "source_lang", ""),
@@ -320,15 +360,14 @@ class TranslationRuntime:
         if skip_reason:
             if trace:
                 trace.translation_finished_at = time.time()
-            self._latency_traces.pop(item_id, None)
-            self._stats["skipped_translations"] = self._stats.get("skipped_translations", 0) + 1
+            self._discard_translation(item_id, "language_gate")
             logger.info(
-                "translation skipped: {}, detected={}, expected={}, prob={:.2f}, text={}",
+                "translation skipped: {}, detected={}, expected={}, prob={:.2f}, chars={}",
                 skip_reason,
                 detected_language or "unknown",
                 getattr(config, "source_lang", "") or "unknown",
                 float(language_probability or 0.0),
-                text[:80],
+                len(text),
             )
             return
         # Attribute to the task configuration, never the current mutable mode.
@@ -338,36 +377,38 @@ class TranslationRuntime:
         if not hasattr(self.client, 'translate_result_with_config'):
             mode = None
         try:
-            result = await self._translate_with_config_snapshot(config, text, detected_language)
+            # Keep this task as the cancellation owner while it waits for a permit.
+            async with ticket.run():
+                # External adapters have no internal permit or request-start hook.
+                if not isinstance(self.client, GameTranslator):
+                    begin_translation_request()
+                result = await self._translate_with_config_snapshot(config, text, detected_language)
+        except SkipTranslation:
+            raise
+        except asyncio.TimeoutError:
+            if not ticket.current():
+                raise SkipTranslation("cancelled")
+            if not ticket.started:
+                raise SkipTranslation("expired")
+            result = TranslationResult(
+                "[翻译超时] 请检查网络或服务商状态", config.source_lang, config.target_lang,
+                provider, failure_reason="timeout",
+            )
         except Exception as exc:
-            # Failed requests obey the same discard rule as completed results.
-            if self._is_stale_language_flow(language_revision):
-                self._latency_traces.pop(item_id, None)
-                self._remove_overlay_item(item_id)
-                self._stats['skipped_translations'] = self._stats.get('skipped_translations', 0) + 1
-                return
-            self._handle_error(item_id, exc, mode=mode, provider=provider,
-                               source_lang=config.source_lang, target_lang=config.target_lang)
-            return
+            if not ticket.current():
+                raise SkipTranslation("cancelled")
+            # A provider exception must pass the same queued UI revision check
+            # as a provider that returned a failure result.
+            result = TranslationResult(
+                f"[翻译失败] {str(exc)[:180]}", config.source_lang, config.target_lang,
+                provider, failure_reason=classify_api_failure(exc),
+            )
+        if not ticket.current():
+            raise SkipTranslation("cancelled")
+        if ticket.superseded or getattr(result, 'failure_reason', '') != "timeout":
+            ticket.remaining()
         if getattr(result, 'provider', '') == 'local_cache':
             mode = None
-        if self._shutdown_requested.is_set():
-            return
-        if self._is_stale_language_flow(language_revision):
-            if trace:
-                trace.translation_finished_at = time.time()
-            self._latency_traces.pop(item_id, None)
-            self._remove_overlay_item(item_id)
-            self._stats["skipped_translations"] = self._stats.get("skipped_translations", 0) + 1
-            logger.info(
-                "translation result dropped: stale_language_flow, item_revision={}, current_revision={}, snapshot={}->{}, text={}",
-                language_revision,
-                int(self._language_revision_getter() or 0),
-                source_lang or "unknown",
-                target_lang or "unknown",
-                text[:80],
-            )
-            return
         result = guard_translation_result(result)
         translated = clean_translation_output("" if result is None else result.translated)
         failure_reason = getattr(result, 'failure_reason', '')
@@ -386,7 +427,7 @@ class TranslationRuntime:
                                    failure_reason=failure_reason, provider=provider,
                                    source_lang=config.source_lang, target_lang=config.target_lang,
                                    usage_mode='cache' if getattr(result, 'provider', '') == 'local_cache' else mode)
-        logger.info("translated: {} ({:.1f}s)", translated[:80], elapsed)
+        logger.info("translated: chars={} ({:.1f}s)", len(translated), elapsed)
         self._event_bus.publish(
             TranslationReady(
                 original=text,
@@ -399,53 +440,9 @@ class TranslationRuntime:
         )
 
     def _config_snapshot(self, source_lang: str = "", target_lang: str = "") -> TranslationConfig:
-        current = getattr(self.client, "config", TranslationConfig()) if self.client else TranslationConfig()
-        return TranslationConfig(
-            provider=getattr(current, "provider", TranslationConfig.provider),
-            api_key=getattr(current, "api_key", TranslationConfig.api_key),
-            local_model=getattr(current, "local_model", TranslationConfig.local_model),
-            local_download_source=getattr(current, "local_download_source", "modelscope"),
-            model=getattr(current, "model", TranslationConfig.model),
-            proxy_mode=getattr(current, "proxy_mode", TranslationConfig.proxy_mode),
-            proxy_host=getattr(current, "proxy_host", TranslationConfig.proxy_host),
-            proxy_port=getattr(current, "proxy_port", TranslationConfig.proxy_port),
-            endpoint=getattr(current, "endpoint", TranslationConfig.endpoint),
-            max_tokens=getattr(current, "max_tokens", TranslationConfig.max_tokens),
-            temperature=getattr(current, "temperature", TranslationConfig.temperature),
-            source_lang=source_lang or getattr(current, "source_lang", TranslationConfig.source_lang),
-            target_lang=target_lang or getattr(current, "target_lang", TranslationConfig.target_lang),
-            context_messages=getattr(current, "context_messages", TranslationConfig.context_messages),
-            timeout_seconds=getattr(current, "timeout_seconds", TranslationConfig.timeout_seconds),
-            max_concurrent_requests=getattr(
-                current,
-                "max_concurrent_requests",
-                TranslationConfig.max_concurrent_requests,
-            ),
-            skip_language_mismatch=getattr(current, "skip_language_mismatch", TranslationConfig.skip_language_mismatch),
-            language_gate_min_probability=getattr(
-                current,
-                "language_gate_min_probability",
-                TranslationConfig.language_gate_min_probability,
-            ),
-            language_gate_short_text_min_probability=getattr(
-                current,
-                "language_gate_short_text_min_probability",
-                TranslationConfig.language_gate_short_text_min_probability,
-            ),
-            language_gate_short_text_chars=getattr(
-                current,
-                "language_gate_short_text_chars",
-                TranslationConfig.language_gate_short_text_chars,
-            ),
-            enable_local_phrase_cache=getattr(
-                current,
-                "enable_local_phrase_cache",
-                TranslationConfig.enable_local_phrase_cache,
-            ),
-            local_phrase_cache=getattr(current, "local_phrase_cache", TranslationConfig.local_phrase_cache),
-        )
+        return translation_snapshot(getattr(self.client, "config", None), source_lang, target_lang)
 
-    async def _translate_with_config_snapshot(self, config: TranslationConfig, text: str, detected_language: str):
+    async def _translate_with_config_snapshot(self, config, text, detected_language):
         if hasattr(self.client, "translate_result_with_config"):
             return await self.client.translate_result_with_config(text, detected_language, config)
         return await self.client.translate_result(text, detected_language)
@@ -467,7 +464,7 @@ class TranslationRuntime:
         except (asyncio.CancelledError, concurrent.futures.CancelledError):
             return
         except Exception as exc:
-            logger.exception("异步翻译任务失败: {}", exc)
+            logger.error("异步翻译任务失败: {}", type(exc).__name__)
             self._handle_error(item_id, exc, already_logged=True)
 
     def _handle_error(self, item_id: str, exc: Exception, already_logged: bool = False, mode=None, provider=None,
@@ -475,13 +472,11 @@ class TranslationRuntime:
         if self._shutdown_requested.is_set():
             return
         if not already_logged:
-            logger.exception("翻译任务失败: {}", exc)
+            logger.error("翻译任务失败: {}", type(exc).__name__)
         self._stats["errors"] += 1
         self._record_analytics(False, mode=mode, failure_reason=classify_api_failure(exc), provider=provider,
                                source_lang=source_lang, target_lang=target_lang)
-        trace = self._latency_traces.get(item_id)
+        trace = self._latency_traces.pop(item_id, None)
         if trace and not trace.translation_finished_at:
             trace.translation_finished_at = time.time()
-        overlay = self._overlay_getter()
-        if overlay:
-            overlay.update_translation(item_id, f"[翻译失败] {str(exc)[:180]}")
+        self._remove_overlay_item(item_id)

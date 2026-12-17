@@ -75,7 +75,7 @@ def default_app_config() -> AppConfig:
     return AppConfig(
         audio=AudioConfig(),
         whisper=WhisperConfig(),
-        translation=TranslationConfig(),
+        translation=TranslationConfig(max_concurrent_requests=1),
         overlay=OverlayConfig(),
         websocket=WebSocketConfig(),
         hotkeys=HotkeyConfig(),
@@ -163,7 +163,13 @@ def apply_game_performance_policy(config: AppConfig) -> bool:
         return False
     config.whisper.compute_type = "int8"
     config.whisper.num_workers = 1
-    config.translation.max_concurrent_requests = 1
+    # Only independent V1 subtitles on measured endpoints can overlap.
+    # Keep explicit single-request limits and the lowest-impact profile serial.
+    from voxgo.translation.incremental import supports_parallel_subtitles
+    online = config.translation
+    parallel = (supports_parallel_subtitles(online, config.whisper.asr_impact_mode)
+                and online.max_concurrent_requests in (2, 3, 4))
+    online.max_concurrent_requests = 2 if parallel else 1
     config.translation.context_messages = 0
     return True
 
@@ -256,6 +262,13 @@ def migrate_runtime_defaults(config: AppConfig, preserve_existing_audio_tuning: 
     config.app.language = normalize_ui_language(getattr(config.app, "language", UI_LANGUAGE_ZH))
     if not getattr(config, "update", None):
         config.update = UpdateSettings()
+    config.translation.incremental_subtitles = getattr(config.translation, "incremental_subtitles", True) is True
+    if getattr(config.translation, "subtitle_prompt", None) not in ("v1", "v2", "v3"):
+        config.translation.subtitle_prompt = "v1"
+    try:
+        config.translation.context_messages = max(0, int(config.translation.context_messages))
+    except (TypeError, ValueError, OverflowError):
+        config.translation.context_messages = 0
     # Earlier packages wrote 80 even when the user never changed the limit.
     # Completion budgets can include reasoning tokens before any visible text.
     if getattr(config.translation, "max_tokens", None) in (None, 80, "80"):
@@ -265,15 +278,14 @@ def migrate_runtime_defaults(config: AppConfig, preserve_existing_audio_tuning: 
             config.translation.timeout_seconds = 12
     except Exception:
         config.translation.timeout_seconds = 12
-    if not hasattr(config.translation, "max_concurrent_requests"):
-        config.translation.max_concurrent_requests = 2
+    # An invalid or empty setting must not enable parallel streaming in Fast mode.
+    fast = normalize_latency_mode(config.audio.latency_mode) == LATENCY_MODE_FAST
+    fallback = 1 if fast else 2
     try:
-        config.translation.max_concurrent_requests = max(
-            1,
-            min(4, int(getattr(config.translation, "max_concurrent_requests", 2) or 2)),
-        )
-    except Exception:
-        config.translation.max_concurrent_requests = 2
+        limit = int(getattr(config.translation, "max_concurrent_requests", fallback) or fallback)
+    except (TypeError, ValueError, OverflowError):
+        limit = fallback
+    config.translation.max_concurrent_requests = max(1, min(4, limit))
     config.translation.skip_language_mismatch = bool(
         getattr(config.translation, "skip_language_mismatch", True)
     )
@@ -351,6 +363,8 @@ def migrate_runtime_defaults(config: AppConfig, preserve_existing_audio_tuning: 
     )
     if _coerce_bool(getattr(config.whisper, "auto_cpu_threads", False), False):
         config.whisper.cpu_threads = DEFAULT_CPU_THREADS
+    config.whisper.experimental_english_fast = getattr(
+        config.whisper, "experimental_english_fast", False) is True
     config.whisper.auto_cpu_threads = False
     config.whisper.cpu_threads = normalize_cpu_threads(getattr(config.whisper, "cpu_threads", None))
     try:
@@ -568,6 +582,7 @@ def serialize_user_settings(config: AppConfig) -> dict:
             "device": normalize_whisper_device(config.whisper.device),
             "compute_type": str(getattr(config.whisper, "compute_type", "auto") or "auto").strip() or "auto",
             "cpu_threads": normalize_cpu_threads(config.whisper.cpu_threads),
+            "experimental_english_fast": getattr(config.whisper, "experimental_english_fast", False) is True,
             "num_workers": int(getattr(config.whisper, "num_workers", 1) or 1),
             "model_download_source": normalize_model_download_source(
                 getattr(config.whisper, "model_download_source", "modelscope"),
@@ -592,6 +607,8 @@ def serialize_user_settings(config: AppConfig) -> dict:
             "source_lang": config.translation.source_lang,
             "target_lang": config.translation.target_lang,
             "context_messages": config.translation.context_messages,
+            "subtitle_prompt": config.translation.subtitle_prompt,
+            "incremental_subtitles": config.translation.incremental_subtitles,
             "timeout_seconds": config.translation.timeout_seconds,
             "max_concurrent_requests": config.translation.max_concurrent_requests,
             "skip_language_mismatch": bool(getattr(config.translation, "skip_language_mismatch", True)),

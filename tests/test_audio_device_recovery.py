@@ -48,6 +48,74 @@ class RecoveryTests(unittest.TestCase):
         self.addCleanup(runtime.stop)
         return runtime, notice
 
+    def test_open_switch_and_enumeration_are_serial_and_last_choice_wins(self):
+        runtime, notice = self.make_runtime()
+        runtime._ensure_default_watch = Mock()
+        entered, release, done = threading.Event(), threading.Event(), threading.Event()
+        first, last = FakeCapture(), FakeCapture()
+        calls = []
+        error = Mock()
+        caller = threading.get_ident()
+
+        def open_device(audio):
+            calls.append((audio.input_device_index, threading.get_ident()))
+            if len(calls) == 1:
+                entered.set()
+                release.wait(3)
+                return first
+            return last
+
+        result = []
+        runtime._make_capture = open_device
+        runtime.list_devices = lambda: [threading.get_ident()]
+        runtime.request_start("first", False, error)
+        self.assertTrue(entered.wait(1))
+        worker = runtime._device_thread
+        try:
+            start = time.monotonic()
+            for index in (4, 5):
+                runtime._config_getter().audio.input_device_index = index
+                runtime.request_start("updated", False, error)
+            runtime._config_getter().audio.input_device_index = 6
+            runtime.request_devices(lambda items: (result.extend(items), done.set()))
+            runtime.process_tick(True, False)
+            self.assertLess(time.monotonic() - start, 0.5)
+            self.assertFalse(done.is_set())
+        finally:
+            release.set()
+        worker.join(2)
+        self.assertTrue(done.is_set())
+        self.assertEqual(calls, [(3, worker.ident), (5, worker.ident)])
+        self.assertEqual(result, [worker.ident])
+        self.assertNotEqual(worker.ident, caller)
+        self.assertIs(runtime.capture, last)
+        first.stop.assert_called_once()
+        notice.assert_called_once()
+        error.assert_not_called()
+
+    def test_shutdown_discards_inflight_open_and_pending_enumeration(self):
+        runtime, notice = self.make_runtime()
+        entered, release = threading.Event(), threading.Event()
+        opened = FakeCapture()
+        ready = Mock()
+
+        def slow_open(audio):
+            entered.set()
+            release.wait(2)
+            return opened
+
+        runtime._make_capture = slow_open
+        runtime.request_start("opening", False, ready)
+        self.assertTrue(entered.wait(1))
+        runtime.request_devices(ready)
+        runtime.cancel_recovery()
+        release.set()
+        runtime.stop()
+        ready.assert_not_called()
+        notice.assert_not_called()
+        opened.stop.assert_called_once()
+        self.assertIsNone(runtime.capture)
+
     def test_one_recovery_task_and_preferred_device_first(self):
         runtime, notice = self.make_runtime()
         original = FakeCapture(fault=RuntimeError("disconnected"))

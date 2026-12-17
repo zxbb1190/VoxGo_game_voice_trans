@@ -243,6 +243,11 @@ def check_product_defaults(root: Path, base_ref: str) -> list[str]:
                 # A CUDA fallback belongs to the running session. A fresh process
                 # must probe its own hardware, including after a restart.
                 base_defaults.setdefault("auto_cpu_fallback", False)
+                # The 0.7.0 protected template has no encoder experiment switch.
+                # Existing installations must always inherit the disabled value.
+                if current_defaults.get("experimental_english_fast") is not False:
+                    raise PreflightError("Experimental English inference must default to disabled")
+                base_defaults.setdefault("experimental_english_fast", False)
             if class_name in {"AudioConfig", "AudioDeviceConfig"}:
                 # Application capture is opt-in. Preserve every historical audio
                 # tuning value and reject a changed/default-selected target.

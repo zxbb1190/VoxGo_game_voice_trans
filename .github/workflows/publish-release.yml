@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, for example 0.7.0"
+        description: "Release version, for example 0.7.1"
         required: true
-        default: "0.7.0"
+        default: "0.7.1"
       register_only:
         description: "Only register and verify credentials. Do not build or publish."
         type: boolean
@@ -84,6 +84,11 @@ jobs:
       - name: Install dependencies
         shell: powershell
         run: |
+          if ($env:APP_VERSION -eq '0.7.1') {
+            git show patch-base-v0.7.0:patch-requirements.txt | Set-Content -Encoding ascii patch-constraints.txt
+            if ($LASTEXITCODE) { throw "Missing 0.7.0 dependency snapshot" }
+            $env:PIP_CONSTRAINT = (Resolve-Path patch-constraints.txt).Path
+          }
           python -m venv .venv-win
           .\.venv-win\Scripts\python.exe -m pip install --upgrade pip
           .\.venv-win\Scripts\python.exe -m pip install -r requirements.txt
@@ -96,7 +101,21 @@ jobs:
           .\.venv-win\Scripts\python.exe -m compileall voxgo tests main.py
           .\.venv-win\Scripts\python.exe -m unittest discover -s tests -v
 
+      - name: Download official upgrade sources and reuse their protected models and CUDA libraries
+        if: env.APP_VERSION == '0.7.1'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          foreach ($edition in 'lite','full','full-cuda') {
+            gh release download v0.7.0 --pattern "VoxGo-v0.7.0-$edition.zip" --dir build/upgrade-source
+            if ($LASTEXITCODE) { throw "Cannot retrieve the published $edition base" }
+          }
+          .\.venv-win\Scripts\python.exe scripts/windows_acceptance/verify_product_upgrade.py --edition full-cuda --archive build/upgrade-source/VoxGo-v0.7.0-full-cuda.zip --restore-runtime
+          if ($LASTEXITCODE) { throw "Protected asset verification failed" }
+
       - name: Collect CUDA runtime
+        if: env.APP_VERSION != '0.7.1'
         shell: powershell
         run: |
           .\scripts\collect_cuda_runtime.ps1 -InstallNvidiaPipPackages
@@ -128,12 +147,6 @@ jobs:
           .\.venv-win\Scripts\python.exe scripts/release_metadata.py notes --version "$env:APP_VERSION" --packages release --output release-notes.md --github-env "$env:GITHUB_ENV"
           if ($LASTEXITCODE -ne 0) { throw "Release notes or artifact hashing failed" }
 
-      - name: Archive patch build inputs
-        shell: pwsh
-        run: |
-          .\.venv-win\Scripts\python.exe scripts/patch_base_archive.py store --version "$env:APP_VERSION" --directory release
-          if ($LASTEXITCODE) { throw "Patch build inputs could not be archived" }
-
       - name: Prepare optional cross-version patches
         if: hashFiles(format('docs/releases/v{0}.patch-sources.json', env.APP_VERSION)) != ''
         shell: pwsh
@@ -141,6 +154,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VOXGO_PATCH_SIGNING_KEY: ${{ secrets.VOXGO_PATCH_SIGNING_KEY }}
         run: .\.venv-win\Scripts\python scripts/product_release_routes.py prepare --product $env:APP_VERSION
+
+      - name: Require all three signed 0.7.0 upgrades to pass before publishing 0.7.1
+        if: env.APP_VERSION == '0.7.1'
+        shell: pwsh
+        run: |
+          foreach ($edition in 'lite','full','full-cuda') {
+            .\.venv-win\Scripts\python.exe scripts/windows_acceptance/verify_product_upgrade.py --edition $edition --archive "build/upgrade-source/VoxGo-v0.7.0-$edition.zip"
+            if ($LASTEXITCODE) { throw "Upgrade or rollback failed for $edition" }
+          }
+
+      - name: Archive patch build inputs
+        shell: pwsh
+        run: |
+          .\.venv-win\Scripts\python.exe scripts/patch_base_archive.py store --version "$env:APP_VERSION" --directory release
+          if ($LASTEXITCODE) { throw "Patch build inputs could not be archived" }
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

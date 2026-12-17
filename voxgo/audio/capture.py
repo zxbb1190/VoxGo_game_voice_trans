@@ -8,7 +8,7 @@ import threading
 import time
 import wave
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Callable
 
 import numpy as np
@@ -260,6 +260,11 @@ class SpeechSegment:
     latency_mode: str = ""
     # Monotonic arrival time of the last capture window classified as speech.
     voice_end_monotonic: float = 0.0
+    # Count only observed trailing PCM, never queue lag, idle time or pre-roll.
+    confirmed_silence_seconds: float = 0.0
+    # Opaque identity shared only by cumulative snapshots of one utterance.
+    window: object = field(default=None, repr=False, compare=False)
+    partial: bool = False
 
 
 def _device_name(info) -> str:
@@ -544,10 +549,13 @@ class SystemAudioCapture:
             1,
             min(50, int(getattr(self.config, "audio_queue_max_blocks", DEFAULT_AUDIO_QUEUE_MAX_BLOCKS) or DEFAULT_AUDIO_QUEUE_MAX_BLOCKS)),
         )
+        self._discard_before = 0.0
         self._audio_queue = queue.Queue(maxsize=self._audio_queue_max_blocks)
         self._dropped_audio_queue_blocks = 0
         self._last_audio_queue_drop_log_at = 0.0
         self._on_speech_callback: Optional[Callable] = None
+        self._opening_turn = True
+        self._between_turn_samples = 0
         self._speech_buffer = []
         self._speech_buffer_samples = 0
         self._speech_voice_samples = 0
@@ -618,6 +626,13 @@ class SystemAudioCapture:
                 pass
         self._max_buffer_blocks = self.config.max_buffer_blocks
         self._max_speech_seconds = float(self.config.max_speech_seconds or 0)
+        strategy = getattr(self.config, "speech_strategy", "")
+        self._adaptive_limit = {"english_incremental": 3.36, "english_adaptive_short": 3.6,
+                                "english_adaptive": 5.0}.get(strategy)
+        self._incremental = strategy == "english_incremental"
+        self._window = None
+        self._checkpoint = 0
+        self._probe_debt_seconds = 0.0
         self._pre_roll_ms = max(0.0, _float_or_default(getattr(self.config, "pre_roll_ms", 600), 600.0))
         self._speech_idle_timeout_ms = max(
             0.0,
@@ -874,6 +889,7 @@ class SystemAudioCapture:
 
     def _audio_callback(self, in_data, frame_count, time_info, status):
         """音频回调"""
+        captured_at = time.perf_counter_ns()
         if status:
             logger.warning(f"音频状态: {status}")
         try:
@@ -882,18 +898,21 @@ class SystemAudioCapture:
                 samples = samples.reshape(-1, self._stream_channels)
                 mono = samples.mean(axis=1).astype(np.int16)
                 in_data = mono.tobytes()
-            self._enqueue_audio_block(in_data)
+            self._enqueue_audio_block(in_data, captured_at)
         except ValueError:
             logger.warning("音频通道数据长度异常，按原始数据处理")
-            self._enqueue_audio_block(in_data)
+            self._enqueue_audio_block(in_data, captured_at)
         except Exception as exc:
             self._capture_fault = exc
             logger.warning("音频回调异常: {}", exc)
             return (None, pyaudio.paAbort)
         return (None, pyaudio.paContinue)
 
-    def _enqueue_audio_block(self, data: bytes):
-        block = (data, time.monotonic())
+    def _enqueue_audio_block(self, data: bytes, captured_at=None):
+        captured_at = time.perf_counter_ns() if captured_at is None else captured_at
+        if captured_at <= self._discard_before:
+            return
+        block = (data, time.monotonic(), captured_at)
         try:
             self._audio_queue.put_nowait(block)
             return
@@ -996,23 +1015,40 @@ class SystemAudioCapture:
     def current_noise_gate(self):
         return self._noise_floor, self._energy_threshold, self._noise_calibrated
 
+    def discard_before(self, cutoff):
+        """Consumer-side fence, including pre-roll and speech spanning a switch."""
+        if cutoff <= self._discard_before:
+            return 0
+        self._discard_before = cutoff
+        cleared = len(self._speech_buffer) + len(self._pre_roll_buffer)
+        self._reset_speech_buffer()
+        self._probe_debt_seconds = 0.0
+        self._opening_turn = True
+        self._between_turn_samples = 0
+        self._clear_pre_roll()
+        self._last_audio_activity_at = None
+        return cleared
+
     def clear_pending_audio(self) -> int:
-        cleared = 0
+        cleared = self.discard_before(time.perf_counter_ns())
         while True:
             try:
                 self._audio_queue.get_nowait()
                 cleared += 1
             except queue.Empty:
                 break
-        if self._speech_buffer:
-            cleared += len(self._speech_buffer)
-        if self._pre_roll_buffer:
-            cleared += len(self._pre_roll_buffer)
-        self._reset_speech_buffer()
-        self._clear_pre_roll()
-        self._last_audio_activity_at = None
         logger.info("audio pending buffers cleared: blocks={}", cleared)
         return cleared
+
+    def _quiet_short_turn(self) -> bool:
+        # Only the opt-in profile can change segmentation. Count actual VAD
+        # speech, excluding the pre-roll and energy-only activity.
+        if (getattr(self.config, "speech_strategy", "") != "english_fast"
+                or self._speech_peak_rms is None or self._speech_peak_rms > -30
+                or self._speech_voice_blocks < self._speech_threshold):
+            return False
+        rate = max(1, self.config.sample_rate)
+        return .4 <= self._speech_voice_samples / rate < .8
 
     def process_audio(self) -> Optional[SpeechSegment]:
         """处理音频队列，检测语音片段"""
@@ -1022,7 +1058,14 @@ class SystemAudioCapture:
             try:
                 block = self._audio_queue.get_nowait()
                 # Untimed PCM is also accepted by replay tools.
-                data, captured_at = block if isinstance(block, tuple) else (block, 0.0)
+                data, stamp = block[:2] if isinstance(block, tuple) else (block, 0.0)
+                # Keep the monotonic clock for latency, but use a high-resolution
+                # fence for callbacks on Windows where monotonic ticks can tie.
+                block_start = block[2] if isinstance(block, tuple) and len(block) == 3 else 0
+                # A callback may finish enqueuing after clear_pending_audio drained the queue.
+                if self._discard_before and block_start <= self._discard_before:
+                    continue
+                captured_at = stamp
                 frames.append(data)
             except queue.Empty:
                 break
@@ -1055,6 +1098,42 @@ class SystemAudioCapture:
         )
         renewed_activity = bool(vad_speech or energy_reentry)
         emitted_on_reentry = None
+        quiet_turn = self._quiet_short_turn()
+        # Split after just one quiet block only for a strong onset. A
+        # relative rise alone can also be emphasis inside faint speech.
+        louder_onset = (getattr(self.config, "speech_strategy", "") == "english_fast"
+                        and self._silence_counter == 1 and vad_speech and rms >= -24
+                        and self._speech_voice_samples >= .4 * self.config.sample_rate
+                        and self._speech_peak_rms is not None and self._speech_peak_rms <= -20
+                        and self._inactive_peak_rms is not None
+                        and rms >= self._speech_peak_rms + 5 and rms >= self._inactive_peak_rms + 14)
+        # A brief pause *within* faint speech often precedes the last word.
+        # Only bridge a clean pause with a similar-level voiced continuation.
+        continuation = (quiet_turn and self._silence_counter >= self._silence_limit
+                        and not louder_onset and vad_speech and abs(rms - self._speech_peak_rms) < 15)
+        phrase = False
+        if (getattr(self.config, "speech_strategy", "") == "english_fast"
+                and is_activity and self._silence_counter < max(1, self._silence_limit - 1)
+                and self._speech_peak_rms is not None and self._speech_peak_rms >= self._energy_threshold + 8
+                and self._speech_voice_samples >= .8 * self.config.sample_rate
+                and self._buffer_duration_seconds() >= 1.25):
+            from .phrase_boundary import phrase_boundary
+            # Only the opening can use a brief pause. Interior words retain
+            # the longer pause requirement even after a forced segment cut.
+            # A speculative cut in the last 300 ms of the segment buys
+            # little time and may split a word just before the normal cut.
+            duration = self._buffer_duration_seconds()
+            early = (self._opening_turn and vad_speech and 1.44 <= duration <= self._max_speech_seconds - .30
+                     and self._speech_peak_rms >= -26.)
+            phrase = phrase_boundary(self._speech_buffer, audio_np, self.config.sample_rate,
+                                     self._energy_threshold, opening=early)
+        if (self._adaptive_limit and self._buffer_duration_seconds() >= 2.04
+                and is_activity and self._speech_voice_blocks >= self._speech_threshold):
+            # Look across the block boundary. A relative level dip in the
+            # middle of a word alone is not evidence for a new phrase.
+            from .phrase_boundary import phrase_boundary
+            phrase = phrase_boundary(self._speech_buffer, audio_np, self.config.sample_rate,
+                                     self._energy_threshold, opening=self._buffer_duration_seconds() >= 2.5)
         # A new voice window after an established pause belongs to the next
         # utterance.  The soft-tail gate below can otherwise classify a quiet
         # new onset as more of the previous tail, append it to the old segment,
@@ -1062,14 +1141,15 @@ class SystemAudioCapture:
         if (
             self._speech_buffer
             and self._speech_voice_blocks >= self._speech_threshold
-            and self._silence_counter >= max(1, self._silence_limit - 1)
-            and renewed_activity
+            and (louder_onset or phrase or (self._silence_counter >= max(1, self._silence_limit - 1)
+                                  and renewed_activity and not continuation))
         ):
             logger.debug(
                 "speech reentry after {} inactive windows: rms={:.1f} dBFS, vad={}, energy={}",
                 self._silence_counter, rms, vad_speech, energy_activity,
             )
-            emitted_on_reentry = self._emit_speech_buffer("speech_reentry")
+            reason = "speech_level_change" if louder_onset else "speech_reentry"
+            emitted_on_reentry = self._emit_speech_buffer("phrase_pause" if phrase and not louder_onset else reason)
         tail_silence_reason = ""
         if self._speech_buffer and self._speech_peak_rms is not None:
             enough_voice = self._speech_voice_blocks >= self._speech_threshold
@@ -1103,6 +1183,7 @@ class SystemAudioCapture:
         )
 
         if is_activity:
+            self._between_turn_samples = 0
             self._voice_end_monotonic = captured_at
             if not self._speech_buffer and self._pre_roll_buffer:
                 for pre_roll_data, pre_roll_samples in self._pre_roll_buffer:
@@ -1135,6 +1216,8 @@ class SystemAudioCapture:
             if should_split:
                 logger.warning('连续有声，强制切分语音片段: {}', reason)
                 return self._emit_speech_buffer(reason)
+            if self._incremental and self._on_speech_callback and self._checkpoint < 3:
+                self._offer_checkpoint(vad_speech)
         elif self._speech_buffer:
             self._speech_buffer.append(audio_data)
             self._speech_buffer_samples += len(audio_np)
@@ -1162,11 +1245,18 @@ class SystemAudioCapture:
                 )
                 return self._emit_speech_buffer(reason)
         else:
+            self._between_turn_samples += len(audio_np)
+            if self._between_turn_samples >= .6 * self.config.sample_rate:
+                self._opening_turn = True
             self._append_pre_roll(audio_data, len(audio_np))
 
         # 检测语音片段结束
         if (self._silence_counter >= self._silence_limit
                 and self._speech_voice_blocks >= self._speech_threshold):
+            if (quiet_turn and self._silence_counter < self._silence_limit + 2
+                    and self._inactive_peak_rms is not None and self._inactive_peak_rms < -60
+                    and self._buffer_duration_seconds() < self._max_speech_seconds):
+                return None
             reason = "静音结束"
             if self._last_tail_silence_reason:
                 reason = f"{reason}/{self._last_tail_silence_reason}"
@@ -1255,6 +1345,8 @@ class SystemAudioCapture:
 
         idle_ms = (now - self._last_audio_activity_at) * 1000
         if not self._speech_buffer:
+            if idle_ms >= 600:
+                self._opening_turn = True
             if self._pre_roll_buffer and idle_ms >= max(self._pre_roll_ms, self._speech_idle_timeout_ms):
                 self._clear_pre_roll()
             return None
@@ -1268,14 +1360,57 @@ class SystemAudioCapture:
         sample_rate = max(1, int(self.config.sample_rate or self._capture_sample_rate or 16000))
         return self._speech_buffer_samples / sample_rate
 
+    def _continuous_voice(self):
+        # Require real VAD coverage, not just persistent music above the gate.
+        return (self._speech_vad_voice_blocks >= .55 * len(self._speech_buffer)
+                and self._speech_peak_rms is not None
+                and self._speech_peak_rms >= self._energy_threshold + 6)
+
+    def _offer_checkpoint(self, voiced):
+        # Reserve a long window first. Only pay for a draft if speech is
+        # still sustained three capture blocks later. The final cut is
+        # independent of whether the worker accepts a checkpoint.
+        at = (1.56, 1.92, 3.00)[self._checkpoint]
+        duration = self._buffer_duration_seconds()
+        if duration < at:
+            return
+        self._checkpoint += 1
+        if (duration > at + .24 or not voiced or not self._continuous_voice()
+                or self._speech_voice_samples < self.config.sample_rate):
+            self._checkpoint = 3
+            return
+        if self._checkpoint == 1:
+            # Reserve two extra passes only for dense speech. Refill from
+            # time actually carried beyond the old cut, never from silence.
+            if self._probe_debt_seconds > 0 or self._speech_vad_voice_blocks < .80 * len(self._speech_buffer):
+                self._checkpoint = 3
+                return
+            self._probe_debt_seconds = 2 * self._max_speech_seconds
+            self._window = object()
+            return
+        if self._checkpoint == 2:
+            # VAD hangover can persist into a quiet tail. Require at least
+            # one recent block within 12 dB of the utterance peak.
+            floor = 32768 ** 2 * 10 ** ((self._speech_peak_rms - 12) / 10)
+            if not any(np.mean(np.frombuffer(b, dtype="<i2").astype(np.float32) ** 2) >= floor
+                       for b in self._speech_buffer[-3:]):
+                self._checkpoint = 3
+                return
+        self._on_speech_callback(self._snapshot_speech("asr_checkpoint", partial=True))
+
     def _should_force_split(self):
-        if self._max_speech_seconds > 0 and self._buffer_duration_seconds() >= self._max_speech_seconds:
-            return True, f"达到最长 {self._max_speech_seconds:g}s"
+        limit = self._max_speech_seconds
+        if self._adaptive_limit and self._continuous_voice():
+            limit = 5.0 if self._window is not None else self._adaptive_limit
+        if limit > 0 and self._buffer_duration_seconds() >= limit:
+            return True, f"达到最长 {limit:g}s"
         if self._max_buffer_blocks > 0 and len(self._speech_buffer) >= self._max_buffer_blocks:
             return True, f"达到块数上限 {self._max_buffer_blocks}"
         return False, ""
 
     def _reset_speech_buffer(self):
+        self._window = None
+        self._checkpoint = 0
         self._voice_end_monotonic = 0.0
         self._speech_buffer.clear()
         self._speech_buffer_samples = 0
@@ -1288,7 +1423,7 @@ class SystemAudioCapture:
         self._silence_counter = 0
         self._inactive_peak_rms = None
 
-    def _emit_speech_buffer(self, reason: str) -> Optional[SpeechSegment]:
+    def _snapshot_speech(self, reason: str, *, partial=False) -> SpeechSegment:
         speech_data = b"".join(self._speech_buffer)
         sample_rate = max(1, int(self.config.sample_rate or self._capture_sample_rate or 16000))
         duration = self._buffer_duration_seconds()
@@ -1300,8 +1435,15 @@ class SystemAudioCapture:
         vad_confidence = vad_voice_blocks / max(1, block_count)
         activity_source = "vad" if vad_voice_blocks else ("energy" if energy_voice_blocks else "unknown")
         peak_rms = float(self._speech_peak_rms if self._speech_peak_rms is not None else -120.0)
-        segment = SpeechSegment(
+        tail_seconds = 0.0
+        if self._silence_counter >= self._silence_limit > 0:
+            tail = self._speech_buffer[-self._silence_counter:]
+            tail_seconds = sum(map(len, tail)) / (2 * sample_rate)
+        return SpeechSegment(
+            window=self._window,
+            partial=partial,
             audio_data=speech_data,
+            confirmed_silence_seconds=tail_seconds,
             sample_rate=sample_rate,
             duration_seconds=duration,
             voice_duration_seconds=voice_duration,
@@ -1318,17 +1460,28 @@ class SystemAudioCapture:
             voice_end_monotonic=getattr(self, "_voice_end_monotonic", 0.0),
             latency_mode=normalize_latency_mode(getattr(self.config, 'diagnostics_latency_mode', '') or getattr(self.config, 'latency_mode', '')),
         )
+
+    def _emit_speech_buffer(self, reason: str) -> SpeechSegment:
+        segment = self._snapshot_speech(reason)
+        if self._probe_debt_seconds and self._continuous_voice():
+            extra = max(0.0, segment.duration_seconds - self._max_speech_seconds
+                        - self._silence_counter * self.config.chunk_duration_ms / 1000)
+            self._probe_debt_seconds = max(0.0, self._probe_debt_seconds - extra)
         logger.info(
             '检测到语音片段: {} 字节, {:.1f}s/{:.1f}s 语音, {} 块/{} 语音块, peak={:.1f} dBFS, gate={:.1f} dBFS ({})',
-            len(speech_data),
-            duration,
-            voice_duration,
-            block_count,
-            voice_blocks,
-            peak_rms,
+            len(segment.audio_data),
+            segment.duration_seconds,
+            segment.voice_duration_seconds,
+            segment.block_count,
+            segment.voice_blocks,
+            segment.peak_rms_dbfs,
             self._energy_threshold,
             reason,
         )
+        # Even a short confirmed answer ends the opening. Do not treat
+        # the next speaker as a continuation of the initial silence.
+        if segment.voice_blocks >= self._speech_threshold:
+            self._opening_turn = False
         self._reset_speech_buffer()
 
         if self._on_speech_callback:

@@ -11,7 +11,10 @@ PROVIDER_CLASSES = {
 }
 
 
-def create_provider(config):
+def create_provider(config, *, history=None):
     provider = normalize_translation_provider(getattr(config, "provider", "openai_compatible"))
-    return PROVIDER_CLASSES.get(provider, OpenAICompatibleProvider)(config)
+    cls = PROVIDER_CLASSES.get(provider, OpenAICompatibleProvider)
+    if cls is OpenAICompatibleProvider:
+        return cls(config, history=history)
+    return cls(config)
 

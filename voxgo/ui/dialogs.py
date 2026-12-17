@@ -495,6 +495,7 @@ class FirstRunWizard(QDialog):
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         audio_row = QHBoxLayout()
         self.wizard_audio_device_combo = AudioDeviceCombo()
+        self.wizard_audio_device_combo.activated.connect(self._collect_audio_values)
         self.wizard_refresh_audio_button = QPushButton()
         self._fill_wizard_audio_devices()
         self.wizard_refresh_audio_button.clicked.connect(self._refresh_wizard_audio_devices)
@@ -716,7 +717,7 @@ class FirstRunWizard(QDialog):
                 selected_row = row
             elif selected_row == 0 and not selected_name and selected_index is not None and int(selected_index) == int(index):
                 selected_row = row
-        self.wizard_audio_device_combo.setCurrentIndex(selected_row)
+        self.wizard_audio_device_combo.restore_selection(selected_row, self.audio_config)
         self.wizard_audio_device_combo.blockSignals(False)
 
     def _wizard_device_label(self, device: Optional[dict]) -> str:
@@ -747,7 +748,7 @@ class FirstRunWizard(QDialog):
         self.audio_source_selector.collect()
         device = self.wizard_audio_device_combo.currentData()
         if device:
-            self.audio_config.input_device_index = int(device.get("index"))
+            self.audio_config.input_device_index = device.get("index")
             self.audio_config.input_device_name = device.get("name", "")
             self.audio_config.input_device_id = device.get("device_id", "")
         else:
