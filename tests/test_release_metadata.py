@@ -73,6 +73,18 @@ class ReleaseMetadataTests(unittest.TestCase):
                 self.assertIn(metadata.package_name('0.6.0', edition), notes)
                 self.assertIn(digest, notes)
 
+    def test_download_list_excludes_automatic_patch_payloads(self):
+        with tempfile.TemporaryDirectory() as folder:
+            _, _, _, release = self.fixture(folder)
+            release["html_url"] = metadata.REPO + "/releases/tag/v0.6.0"
+            payload = "ab" * 32 + ".zip"
+            release["assets"].append({"name": payload, "size": 123,
+                                      "browser_download_url": release["html_url"] + "/" + payload})
+            page = changelog.version_page(release)
+            self.assertNotIn(payload, page)
+            for edition in metadata.EDITIONS:
+                self.assertIn(metadata.package_name("0.6.0", edition), page)
+
     def test_upgrade_steps_only_appear_in_detailed_notes(self):
         body = ("### 更新内容\n- 修复已知问题。\n### What's new\n- Fixed known issues.\n"
                 "### Lite 升级 / Updating Lite\n\nBack up <settings>.\n\n### Downloads\n- archive.zip")

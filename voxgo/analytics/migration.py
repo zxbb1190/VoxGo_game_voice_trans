@@ -70,8 +70,8 @@ def atomic_json(path, data):
 
 
 @contextmanager
-def settings_lock(root):
-    deadline = time.monotonic() + .08
+def settings_lock(root, *, timeout=.08):
+    deadline = time.monotonic() + timeout
     while True:
         lock = CrossProcessLock(Path(root) / '.telemetry-settings.lock')
         if lock.__enter__():
@@ -88,9 +88,12 @@ def settings_lock(root):
 def _read_settings(path):
     try:
         data = json.loads(path.read_text(encoding='utf-8-sig'))
-        return data if isinstance(data, dict) and isinstance(data.get('app', {}), dict) else {}
-    except (ValueError, OSError):
+    except FileNotFoundError:
         return {}
+    # A temporary read failure must not turn an existing installation into a new one.
+    if not isinstance(data, dict) or not isinstance(data.get('app', {}), dict):
+        raise ValueError('invalid settings structure')
+    return data
 
 
 def _valid_identity(app):
@@ -116,7 +119,9 @@ def initialize_telemetry_v2(config, runtime_dir, now=None):
         new_language = None
         if not _is_historical_install(config, root):
             new_language = system_ui_language()
-        with settings_lock(root):
+        # Concurrent launches may have to wait for two durable first-run writes.
+        # Keep the short default for UI saves and consent changes.
+        with settings_lock(root, timeout=.5):
             path = root / 'user_settings.json'
             existed = path.exists()
             data = _read_settings(path)

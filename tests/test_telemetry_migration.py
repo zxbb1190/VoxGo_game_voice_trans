@@ -103,6 +103,45 @@ print(config.app.basic_install_seed)
             self.assertIs(app['setup_completed'], False)
             self.assertEqual(app['telemetry_install_origin'], 'new_install')
 
+    def test_startup_waits_for_a_slow_first_settings_write(self):
+        import threading
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        from voxgo.analytics import migration
+        with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(max_workers=1) as pool:
+            root = Path(folder)
+            first, second = default_app_config(), default_app_config()
+            writing = threading.Event()
+            original = migration.atomic_json
+
+            def slow_write(path, data):
+                if path.name == 'user_settings.json':
+                    writing.set()
+                    time.sleep(.16)
+                original(path, data)
+
+            with patch.object(migration, 'atomic_json', side_effect=slow_write), \
+                    patch('voxgo.i18n.system_ui_language', return_value='en-US'):
+                future = pool.submit(initialize_telemetry_v2, first, root)
+                self.assertTrue(writing.wait(5))
+                initialize_telemetry_v2(second, root)
+                future.result(timeout=5)
+            self.assertTrue(first.app.basic_install_seed)
+            self.assertEqual(first.app.basic_install_seed, second.app.basic_install_seed)
+
+    def test_unreadable_settings_are_not_replaced_during_migration_or_save(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'user_settings.json'
+            original = b'{"app":{"setup_completed":true}}'
+            path.write_bytes(original)
+            config = default_app_config()
+            with patch.object(Path, 'read_text', side_effect=PermissionError('file busy')):
+                initialize_telemetry_v2(config, root)
+                self.assertFalse(config.app.basic_install_seed)
+                self.assertFalse(save_user_settings(config, root))
+            self.assertEqual(path.read_bytes(), original)
+
     def test_cold_locale_probe_does_not_hold_the_settings_lock(self):
         from voxgo.analytics.aggregation import CrossProcessLock
         with tempfile.TemporaryDirectory() as folder:

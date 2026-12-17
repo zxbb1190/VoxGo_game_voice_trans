@@ -95,7 +95,11 @@ def version_page(release: dict) -> str:
     release_link = esc(release["html_url"])
     zh_list = "".join(f"<li>{esc(note)}</li>" for note in zh)
     en_list = "".join(f"<li>{esc(note)}</li>" for note in en)
-    assets = [a for a in release.get("assets", []) if a["name"].endswith(".zip")]
+    # Hash-named payloads require a signed route and an existing installation.
+    assets = [
+        a for a in release.get("assets", [])
+        if a["name"].endswith(".zip") and not re.fullmatch(r"[0-9a-fA-F]{64}\.zip", a["name"])
+    ]
     downloads = "".join(
         f'<li><a href="{esc(a["browser_download_url"])}">{esc(a["name"])}</a> <small>{a["size"] / 1048576:.1f} MiB</small></li>'
         for a in assets
