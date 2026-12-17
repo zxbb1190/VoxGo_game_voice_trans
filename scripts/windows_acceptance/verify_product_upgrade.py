@@ -181,7 +181,9 @@ def main():
     assets = args.routes / 'assets'
     target = load_json(assets / f'patch-{version}-{edition}-r1.inventory.json')
     with tempfile.TemporaryDirectory(prefix='vg-') as tmp:
-        scratch = Path(tmp)
+        # Windows TEMP can contain an 8.3 alias (RUNNER~1). Get-Process returns
+        # the long path, which must match for both startup checks and teardown.
+        scratch = Path(tmp).resolve()
         source, base = extract(args.archive, version, edition, manifest['sha256_' + edition.replace('-', '_')], scratch)
         verify_rollback(source, base, scratch)
         verify_upgrade(source, base, target, index, assets, scratch)

@@ -45,9 +45,19 @@ class LocalAnalyticsTests(unittest.TestCase):
         from datetime import datetime, timezone
         current = [datetime(2026, 9, 17, 23, 59, 59, tzinfo=timezone.utc)]
 
-        def wait_for(predicate):
+        def wait_for_day(day, *, active=False):
             deadline = time.monotonic() + 3
-            while not predicate():
+            while True:
+                try:
+                    for snapshot in self.snapshots(root):
+                        if snapshot['date'] == day:
+                            metrics = snapshot['metrics']
+                            if not active or metrics.get('api_sessions') == 1:
+                                return metrics
+                except (PermissionError, FileNotFoundError):
+                    # Windows can deny a reader during the worker's atomic replace.
+                    if time.monotonic() >= deadline:
+                        raise
                 if time.monotonic() >= deadline:
                     self.fail('analytics did not flush expected UTC day')
                 time.sleep(0.02)
@@ -58,20 +68,14 @@ class LocalAnalyticsTests(unittest.TestCase):
                 client = LocalAnalytics(root, 'test', flush_interval=0.1)
                 try:
                     client.set_active(True, 'api')
-                    wait_for(lambda: any(s['metrics'].get('api_sessions') == 1
-                                         for s in self.snapshots(root)))
+                    wait_for_day('2026-09-17', active=True)
                     current[0] = datetime(2026, 9, 18, tzinfo=timezone.utc)
-                    wait_for(lambda: any(s['date'] == '2026-09-18'
-                                         and s['metrics'].get('api_sessions') == 1
-                                         for s in self.snapshots(root)))
+                    wait_for_day('2026-09-18', active=True)
                     client.set_active(False)
                     # Ensure paused state has reached the worker before next midnight.
                     time.sleep(0.2)
                     current[0] = datetime(2026, 9, 19, tzinfo=timezone.utc)
-                    wait_for(lambda: any(s['date'] == '2026-09-19'
-                                         for s in self.snapshots(root)))
-                    paused = next(s['metrics'] for s in self.snapshots(root)
-                                  if s['date'] == '2026-09-19')
+                    paused = wait_for_day('2026-09-19')
                     self.assertEqual(paused['sessions'], 1)
                     self.assertEqual(paused.get('api_sessions', 0), 0)
                     client.set_active(True, 'api')
