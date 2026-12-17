@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt5.QtCore import QEvent
 from PyQt5.QtWidgets import QApplication
 
 from voxgo.i18n import UI_LANGUAGE_EN, UI_LANGUAGE_ZH, UI_LANGUAGE_OPTIONS, language_label
@@ -68,11 +69,15 @@ class MultilingualUiTest(unittest.TestCase):
                     dialog = SettingsDialog(OverlayConfig(),HotkeyConfig(),
                         translation_config=TranslationConfig(source_lang=source,target_lang='en' if source=='zh' else 'zh'),
                         whisper_config=whisper,app_config=RuntimeConfig(language=language))
-                    self.addCleanup(dialog.close)
-                    self.assertFalse(hasattr(dialog,'multilingual_strategy_check'))
-                    dialog._collect_values()
-                    self.assertEqual(whisper.multilingual_asr_strategy,'legacy')
-                    dialog.close()
+                    try:
+                        self.assertFalse(hasattr(dialog,'multilingual_strategy_check'))
+                        dialog._collect_values()
+                        self.assertEqual(whisper.multilingual_asr_strategy,'legacy')
+                    finally:
+                        # This offscreen test has no event loop to dispose of the 25 dialogs.
+                        dialog.close()
+                        dialog.deleteLater()
+                        QApplication.sendPostedEvents(dialog, QEvent.DeferredDelete)
 
     def test_chinese_japanese_is_explicit_online_choice_with_reverse_swap(self):
         config = TranslationConfig(provider="google", source_lang="zh", target_lang="en")
