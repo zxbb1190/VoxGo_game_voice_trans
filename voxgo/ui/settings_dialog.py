@@ -40,7 +40,7 @@ from voxgo.i18n import UI_LANGUAGE_OPTIONS, UI_LANGUAGE_ZH, uses_english_source,
 from voxgo.languages import translation_direction_error
 from voxgo.translation import TRANSLATION_PROVIDERS, TranslationConfig, normalize_translation_provider
 from voxgo.ui.download_panels import LocalModelPanel
-from voxgo.update.checker import UpdateCheckResult, UpdateInfo, UpdateSettings, normalize_update_channel
+from voxgo.update.checker import UpdateCheckResult, UpdateSettings, normalize_update_channel
 from voxgo.ui.config_models import (
     AudioDeviceConfig,
     DebugConfig,
@@ -76,6 +76,7 @@ class SettingsDialog(QDialog):
     settings_changed = pyqtSignal(object, object, object, object, object, object, object)
     model_recovery_requested = pyqtSignal(bool)
     live_check_requested = pyqtSignal()
+    update_now_requested = pyqtSignal()
     presentation_changed = pyqtSignal(object)
 
     def __init__(
@@ -607,7 +608,10 @@ class SettingsDialog(QDialog):
         self._refresh_help_text()
 
     def _init_about_controls(self, about_form):
-        self.update_enabled_check = QCheckBox(_tr(self._ui_language, "每天检查并后台下载修订补丁", "Check daily and download patches"))
+        self.update_enabled_check = QCheckBox(_tr(
+            self._ui_language, "每 30 分钟自动检查更新并在后台下载补丁",
+            "Check every 30 minutes and download patches in the background",
+        ))
         self.update_enabled_check.setChecked(bool(getattr(self.update_config, "enabled", True)))
         self.update_enabled_check.stateChanged.connect(self._preview)
         self.update_channel_combo = QComboBox()
@@ -615,6 +619,11 @@ class SettingsDialog(QDialog):
         self.update_channel_combo.currentIndexChanged.connect(self._preview)
         self.update_check_button = QPushButton(_tr(self._ui_language, "检查更新", "Check for Updates"))
         self.update_check_button.clicked.connect(self._request_update_check)
+        self.update_now_button = QPushButton(_tr(self._ui_language, "立即更新", "Update now"))
+        self.update_now_button.setObjectName("primary")
+        self.update_now_button.setAutoDefault(False)
+        self.update_now_button.clicked.connect(self.update_now_requested.emit)
+        self.update_now_button.hide()
         self.update_status_label = QLabel(_tr(
             self._ui_language,
             f"当前版本：v{self.app_version or APP_VERSION}",
@@ -625,6 +634,7 @@ class SettingsDialog(QDialog):
         update_row.setSpacing(9)
         update_row.addWidget(self.update_channel_combo)
         update_row.addWidget(self.update_check_button)
+        update_row.addWidget(self.update_now_button)
         update_row.addStretch()
         about_name_label = QLabel(_tr(
             self._ui_language,
@@ -1152,6 +1162,7 @@ class SettingsDialog(QDialog):
         if not hasattr(self, "update_check_button"):
             return
         self.update_check_button.setEnabled(not checking)
+        self.update_now_button.setEnabled(not checking)
         self.update_check_button.setText(_tr(
             self._ui_language,
             "检查中..." if checking else "检查更新",
@@ -1164,31 +1175,29 @@ class SettingsDialog(QDialog):
         if not hasattr(self, "update_check_button"):
             return
         self.set_update_checking(False)
+        self.update_now_button.setVisible(result.status in ("available", "patch_ready") and bool(result.update))
         self.update_status_label.setText(self._format_update_status(result))
-
-    def show_pending_update(self, update: UpdateInfo):
-        if not hasattr(self, "update_status_label") or not update:
-            return
-        self.update_status_label.setText(_tr(
-            self._ui_language,
-            f"发现新版本：{update.display_title()}",
-            f"New version available: {update.display_title()}",
-        ))
 
     def _format_update_status(self, result: UpdateCheckResult) -> str:
         status = getattr(result, "status", "")
         update = getattr(result, "update", None)
         if status == "available" and update:
-            return _tr(
+            available = _tr(
                 self._ui_language,
                 f"发现新版本：{update.display_title()}",
                 f"New version available: {update.display_title()}",
+            )
+            return available + "\n" + _tr(
+                self._ui_language, "下载并校验后，VoxGo 将自动重启。设置和模型会保留。",
+                "VoxGo will restart after download and verification. Settings and models will be kept.",
             )
         if status == "patch_available":
             return _tr(self._ui_language, "有新补丁，开启自动更新即可后台下载。",
                        "A patch is available. Enable automatic updates to download it.")
         if status == "patch_ready":
-            return _tr(self._ui_language, "补丁已就绪，下次打开时更新。", "Patch ready for next launch.")
+            text = _tr(self._ui_language, "补丁已就绪。立即更新会重启 VoxGo。",
+                       "Patch ready. Updating now will restart VoxGo.")
+            return f"v{update.latest} · {text}" if update else text
         if status == "patch_repair":
             return _tr(self._ui_language, "已保留当前版本，可从下方官网链接下载完整包修复。",
                        "Current version retained. Use the website link below for a full package.")

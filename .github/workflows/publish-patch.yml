@@ -29,6 +29,7 @@ jobs:
     env:
       BASE: ${{ inputs.base }}
       REVISION: ${{ inputs.revision }}
+      PATCH_REPO: zxbb1190/VoxGo-patches
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -38,17 +39,18 @@ jobs:
         id: base
         run: |
           if ($env:BASE -notmatch '^\d+\.\d+\.\d+$' -or $env:REVISION -notmatch '^[1-9]\d{0,5}$') { throw "Invalid release identity" }
+          if ([version]$env:BASE -le [version]'0.7.1') { throw "Legacy clients require a full upgrade to the new updater" }
           $dir = New-Item -ItemType Directory build/patch-inputs -Force
           python scripts/patch_base_archive.py restore --version "$env:BASE" --directory $dir
           if ($LASTEXITCODE) { throw "Could not restore the archived base build inputs" }
           for ($i=1; $i -lt [int]$env:REVISION; $i++) {
-            gh release download "patch-v$env:BASE-r$i" -D $dir -p "*-r$i.inventory.json"
+            gh release download "patch-v$env:BASE-r$i" --repo $env:PATCH_REPO -D $dir -p "*-r$i.inventory.json"
             if ($LASTEXITCODE) { throw "Missing revision $i" }
           }
           $python = (Get-Content "$dir/patch-python.txt" -Raw).Trim()
           if ($python -notmatch '^3\.\d+\.\d+$') { throw "Invalid Python version" }
           "python=$python" >> $env:GITHUB_OUTPUT
-          $existing = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/patch-v$env:BASE-r$env:REVISION" --jq '.tag_name' 2>$null
+          $existing = gh api "repos/$env:PATCH_REPO/releases/tags/patch-v$env:BASE-r$env:REVISION" --jq '.tag_name' 2>$null
           if ($existing -eq "patch-v$env:BASE-r$env:REVISION") {
             "published=true" >> $env:GITHUB_OUTPUT
           }
@@ -107,19 +109,39 @@ jobs:
             .\.venv-win\Scripts\python scripts/revision_release.py patch --root "build/patch-$edition" --source @sources --revision $env:REVISION --out build/patch-assets @options
             if ($LASTEXITCODE) { throw "Patch generation failed" }
           }
-      - name: Publish immutable assets then advance the website indices
+      - name: Check out the independent patch publisher
+        if: steps.base.outputs.published != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: zxbb1190/VoxGo-patches
+          ref: main
+          path: build/patch-publisher
+          ssh-key: ${{ secrets.VOXGO_PATCH_DEPLOY_KEY }}
+      - name: Publish and verify immutable assets in VoxGo-patches
         run: |
           $tag = "patch-v$env:BASE-r$env:REVISION"
           if ('${{ steps.base.outputs.published }}' -ne 'true') {
-            $assets = @(Get-ChildItem build/patch-assets -File)
-            gh release create $tag @($assets.FullName) --target $env:GITHUB_SHA --prerelease --latest=false --title "VoxGo $env:BASE r$env:REVISION" --notes "File updates for existing installations."
+            .\.venv-win\Scripts\python scripts/patch_distribution.py --tag $tag --assets build/patch-assets
             if ($LASTEXITCODE) { throw "Patch upload failed" }
+          } else {
+            gh release download $tag --repo $env:PATCH_REPO -D build/published-patch
+            if ($LASTEXITCODE) { throw "Patch readback failed" }
           }
-          # Read back all assets. An existing tag is reusable only with identical bytes.
-          gh release download $tag -D build/published-patch
-          if ($LASTEXITCODE) { throw "Patch readback failed" }
           .\.venv-win\Scripts\python scripts/revision_release.py verify --assets build/published-patch --history build/patch-inputs --version $env:BASE --revision $env:REVISION
           if ($LASTEXITCODE) { throw "Published signatures, inventories or payloads did not verify" }
+      - name: Mirror verified patch ZIPs to GitCode and check public downloads
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          .\.venv-win\Scripts\python scripts/publish_gitcode_patches.py --tag "patch-v$env:BASE-r$env:REVISION" --assets build/published-patch
+          if ($LASTEXITCODE) {
+            Write-Warning "GitCode patch verification failed. The verified GitHub backup remains available."
+            "GitCode patch mirror needs attention for patch-v$env:BASE-r$env:REVISION. The verified GitHub backup remains available." >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+      - name: Advance the website indices
+        run: |
+          $tag = "patch-v$env:BASE-r$env:REVISION"
           git fetch origin main
           if ($LASTEXITCODE) { throw "Unable to read website branch" }
           git switch --detach origin/main

@@ -102,6 +102,27 @@ class InstallerTests(unittest.TestCase):
                     'https://github.com.evil.test/zxbb1190/VoxGo_game_voice_trans/releases/download/v1/a.zip'):
             with self.subTest(url=url), self.assertRaises(installer.UpdateInstallError):
                 installer._validate_download_url(url)
+
+    def test_patch_repository_is_not_a_general_package_source(self):
+        data = b'verified'
+        digest = hashlib.sha256(data).hexdigest()
+        base = 'https://github.com/zxbb1190/VoxGo-patches/releases/download'
+        url = f'{base}/v0.7.3/{digest}.zip'
+        with patch.object(installer.network, 'build_opener') as opener:
+            opener.return_value.open.return_value = FakeResponse(data)
+            installer.download_package(url, digest, self.root / 'patch.zip', patch=True)
+        self.assertEqual((self.root / 'patch.zip').read_bytes(), data)
+        with self.assertRaises(installer.UpdateInstallError):
+            installer._validate_download_url(url)
+        for bad in (url.replace('VoxGo-patches', 'VoxGo_game_voice_trans'),
+                    url.replace('VoxGo-patches', 'VoxGo-patches-fork'), url + '?other=1',
+                    url.replace('v0.7.3', 'v0.7.1'), url.replace(digest, '0' * 64),
+                    url.replace('v0.7.3', '../v0.7.3'), url.replace('https:', 'http:')):
+            with self.subTest(url=bad), self.assertRaises(installer.UpdateInstallError):
+                installer._validate_download_url(bad, patch_digest=digest)
+        with self.assertRaises(installer.UpdateInstallError):
+            installer._TrustedRedirect(patch_digest=digest).redirect_request(
+                None, None, 302, '', {}, 'https://other.example/patch.zip')
         with self.assertRaises(installer.UpdateInstallError):
             installer._validate_download_url('https://evil.test/a.zip', redirected=True)
 

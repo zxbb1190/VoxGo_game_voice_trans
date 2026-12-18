@@ -8,9 +8,9 @@ import sys
 import time
 import uuid
 
-from voxgo.update.patch_client import file_lock
+from voxgo.update.patch_client import file_lock, patch_enabled
 from voxgo.update.patch_install import launch_updated
-from voxgo.update.patches import APP, WORK, load_json, safe_path
+from voxgo.update.patches import APP, WORK, safe_path
 from voxgo.runtime.instance import ACTIVATE, signal
 from voxgo.update.startup_window import StartupWindow
 
@@ -51,18 +51,6 @@ def spawn(root, locks, args, env):
         info.lpAttributeList = {'handle_list': [handle]}
         return subprocess.Popen([str(root / APP), *args], env=env, startupinfo=info,
                                 close_fds=True)
-
-
-def patch_enabled(root):
-    for path in (root / 'user_settings.json', root / 'config.json', root / '_internal/config.json'):
-        if path.is_file():
-            try:
-                settings = load_json(path).get('update', {})
-                if 'enabled' in settings:
-                    return settings['enabled'] is True
-            except (OSError, ValueError, TypeError, AttributeError):
-                return False
-    return True
 
 
 def _launch(root, args, progress, started):

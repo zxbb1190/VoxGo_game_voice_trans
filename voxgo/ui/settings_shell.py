@@ -6,6 +6,7 @@ from PyQt5.QtWidgets import (
     QPushButton, QSizeGrip, QSizePolicy, QVBoxLayout, QWidget,
 )
 from voxgo.app_info import APP_VERSION
+from voxgo.ui.guide import GuideButton, translation_topic
 from voxgo.ui.line_icons import line_icon
 from voxgo.ui.theme import MINT, divider, scroll_page, size_dialog, style_dialog
 
@@ -113,6 +114,8 @@ def assemble(dialog, tabs, feedback, close):
     title = QLabel()
     title.setObjectName('pageTitle')
     bar.addWidget(title, 1)
+    dialog.guide_button = GuideButton(dialog._ui_language)
+    bar.addWidget(dialog.guide_button)
     close.setToolTip(close.text())
     close.setAccessibleName(close.text())
     close.setText('')
@@ -132,15 +135,27 @@ def assemble(dialog, tabs, feedback, close):
     right.addWidget(grip, 0, Qt.AlignRight)
     main.addLayout(right, 1)
 
+    def refresh_guide():
+        key = keys[tabs.currentIndex()]
+        topic = {'voice': 'audio', 'advanced': 'performance', 'keys': 'keys',
+                 'info': 'updates', 'privacy': 'updates', 'help': 'help'}.get(key, '')
+        if key == 'tr':
+            topic = translation_topic(dialog.provider_combo.currentData(), dialog.endpoint_input.text())
+        dialog.guide_button.set_topic(dialog._ui_language, topic)
+
     def select(index):
         if index < 0:
             return
         title.setText(tabs.tabText(index))
+        refresh_guide()
         group.button(index).setChecked(True)
         for j, key in enumerate(keys):
             group.button(j).setIcon(line_icon(key, MINT if j == index else '#a8b9cd'))
 
     group.buttonClicked[int].connect(tabs.setCurrentIndex)
+    dialog.provider_combo.currentIndexChanged.connect(refresh_guide)
+    dialog.endpoint_input.textChanged.connect(refresh_guide)
+    dialog.ui_language_combo.currentIndexChanged.connect(refresh_guide)
     tabs.currentChanged.connect(select)
     select(tabs.currentIndex())
     size_dialog(dialog, 920, 656, 840, 540)

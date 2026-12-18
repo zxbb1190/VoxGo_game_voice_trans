@@ -67,10 +67,12 @@ def write_blob(root, changes, out):
         tmp.unlink(missing_ok=True)
 
 
-def build(root, sources, target_revision, key, out, product_version=None, app_only=False):
+def build(root, sources, target_revision, key, out, product_version=None, app_only=False, *, first_revision=0):
     sources = sorted(sources, key=lambda s: s['revision'])
     if not sources or [s['revision'] for s in sources] != list(range(target_revision)):
         raise ValueError('Provide every published source inventory, beginning with revision 0')
+    if not 0 <= first_revision < target_revision or (first_revision and not product_version):
+        raise ValueError('Invalid minimum source revision')
     public = base64.b64encode(key.public_key().public_bytes_raw()).decode('ascii')
     target = snapshot(root, sources[0]['base'], target_revision, public)
     if app_only:
@@ -90,7 +92,7 @@ def build(root, sources, target_revision, key, out, product_version=None, app_on
             raise ValueError('Expected a newer product version')
         index['product_version'] = target['product_version'] = product_version
     index.update(channel='stable', target_tree=digest_bytes(encoded(target['files'])), routes={})
-    for source in sources:
+    for source in sources[first_revision:]:
         if any(source[k] != target[k] for k in ('schema', 'base', 'edition', 'public_key', 'fixed')):
             raise FullReleaseRequired('Base version, edition, trust key or protected assets changed; issue a full release')
         old, new = source['files'], target['files']
@@ -104,7 +106,7 @@ def build(root, sources, target_revision, key, out, product_version=None, app_on
                 'signature': base64.b64encode(key.sign(message)).decode('ascii')}
     if len(encoded(envelope)) > MAX_INDEX:
         raise ValueError('Patch index exceeds the client limit')
-    for source in sources:
+    for source in sources[first_revision:]:
         verify_route(envelope, source, source['revision'])
     edition = target['edition']
     atomic_write(out / f'{edition}.json', encoded(envelope))
@@ -112,7 +114,7 @@ def build(root, sources, target_revision, key, out, product_version=None, app_on
     return envelope, target
 
 
-def verify_assets(assets, history, version, revision, product_version=None, editions=EDITIONS):
+def verify_assets(assets, history, version, revision, product_version=None, editions=EDITIONS, *, first_revision=0):
     """Verify an uploaded release against the exact published source inventories."""
     checked_payloads = {}
     for edition in editions:
@@ -121,7 +123,9 @@ def verify_assets(assets, history, version, revision, product_version=None, edit
         signed = json.loads(base64.b64decode(envelope['payload'], validate=True))
         if signed.get('product_version') != product_version or target.get('product_version') != product_version:
             raise ValueError('Published target product version differs')
-        for r in range(revision):
+        if not 0 <= first_revision < revision or set(signed['routes']) != {str(r) for r in range(first_revision, revision)}:
+            raise ValueError('Unexpected set of source revisions')
+        for r in range(first_revision, revision):
             source = load_json(history / f'{edition}-r{r}.inventory.json')
             if ((source['base'], source['edition'], source['revision']) != (version, edition, r)
                     or target['revision'] != revision

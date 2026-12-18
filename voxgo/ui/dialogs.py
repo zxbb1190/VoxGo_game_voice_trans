@@ -31,6 +31,7 @@ from voxgo.translation import TRANSLATION_PROVIDERS, TranslationConfig, normaliz
 from voxgo.update.checker import UpdateInfo
 from voxgo.ui.download_panels import LocalModelPanel, UpdateInstallPanel
 from voxgo.ui.api_setup import ApiConfigurationRequiredDialog, missing_api_field
+from voxgo.ui.guide import GuideButton, translation_topic
 from voxgo.ui.config_models import (
     AudioDeviceConfig,
     DebugConfig,
@@ -96,12 +97,16 @@ class UpdatePromptDialog(QDialog):
         on_ignore: Callable[[str], None],
         ui_language: str = UI_LANGUAGE_ZH,
         parent=None,
+        *,
+        patch_ready=False,
     ):
         super().__init__(parent)
         style_dialog(self)
         self._ui_language = normalize_ui_language(ui_language)
         self.setWindowTitle(_tr(self._ui_language, "发现新版本", "Update Available"))
-        self.setWindowFlags(self.windowFlags() | Qt.Tool)
+        self.setWindowFlags(self.windowFlags() | Qt.Tool | Qt.WindowStaysOnTopHint)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.patch_ready = patch_ready
         self._update = update
         self._current_version = current_version or APP_VERSION
         self._on_ignore = on_ignore
@@ -110,36 +115,55 @@ class UpdatePromptDialog(QDialog):
 
     def _init_ui(self):
         layout = QVBoxLayout()
+        layout.setContentsMargins(22, 20, 22, 20)
+        layout.setSpacing(14)
+        title = QLabel(f"VoxGo  v{self._current_version}  →  v{self._update.latest}")
+        title.setTextFormat(Qt.PlainText)
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
         message = QLabel(self._build_message())
         self.message_label = message
+        message.setTextFormat(Qt.PlainText)
+        message.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         message.setWordWrap(True)
         message.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        layout.addWidget(message)
-        self.install_panel = UpdateInstallPanel(self._update, self._ui_language, self._on_shutdown, self)
+        notes = scroll_page(message)
+        notes.setVisible(bool(message.text()))
+        layout.addWidget(notes, 1)
+        layout.addWidget(divider())
+        self.install_panel = UpdateInstallPanel(
+            self._update, self._ui_language, self._on_shutdown, self, patch_ready=self.patch_ready, immediate=True,
+        )
         layout.addWidget(self.install_panel)
 
         button_row = QHBoxLayout()
         open_button = QPushButton(_tr(self._ui_language, "打开下载页", "Open Downloads"))
-        later_button = QPushButton(_tr(self._ui_language, "稍后提醒", "Later"))
+        later_button = QPushButton(_tr(self._ui_language, "稍后更新", "Update later"))
         ignore_button = QPushButton(_tr(self._ui_language, "忽略此版本", "Ignore This Version"))
         self.open_button, self.later_button, self.ignore_button = open_button, later_button, ignore_button
         open_button.clicked.connect(self._open_download_page)
         later_button.clicked.connect(self.close)
         ignore_button.clicked.connect(self._ignore_version)
+        open_button.setVisible(not self.patch_ready)
+        ignore_button.setVisible(not self.patch_ready and not self._update.mandatory)
+        for button in (open_button, later_button, ignore_button):
+            button.setAutoDefault(False)
+            self.install_panel.busy_changed.connect(button.setDisabled)
         button_row.addWidget(open_button)
-        button_row.addWidget(later_button)
-        button_row.addStretch()
         button_row.addWidget(ignore_button)
+        button_row.addStretch()
+        button_row.addWidget(later_button)
+        button_row.addWidget(self.install_panel.button)
         layout.addLayout(button_row)
         self.setLayout(layout)
-        self.resize(460, 260)
+        self.resize(540, 374 if message.text() else 190)
 
     def refresh_language(self, language):
         self._ui_language = normalize_ui_language(language)
         self.setWindowTitle(_tr(language, "发现新版本", "Update Available"))
         self.message_label.setText(self._build_message())
         for button, zh, en in ((self.open_button, "打开下载页", "Open Downloads"),
-                               (self.later_button, "稍后提醒", "Later"),
+                               (self.later_button, "稍后更新", "Update later"),
                                (self.ignore_button, "忽略此版本", "Ignore This Version")):
             button.setText(_tr(language, zh, en))
         self.install_panel.language = self._ui_language
@@ -159,25 +183,9 @@ class UpdatePromptDialog(QDialog):
             self.install_panel.discard()
             super().closeEvent(event)
 
-    @localized_output(lambda self: self._ui_language)
     def _build_message(self) -> str:
         localized = self._update.notes_en if uses_english_source(self._ui_language) else self._update.notes_zh
-        notes = "\n".join(f"- {note}" for note in (localized or self._update.notes))
-        if not notes:
-            notes = _tr(self._ui_language, "- 查看下载页面了解更新内容", "- Open the download page for details")
-        if uses_english_source(self._ui_language):
-            return (
-                f"New version available: {self._update.display_title()}\n\n"
-                f"Current version: v{self._current_version}\n"
-                f"What's new:\n{notes}\n\n"
-                "Open the download page?"
-            )
-        return (
-            f"发现新版本 {self._update.display_title()}\n\n"
-            f"当前版本：v{self._current_version}\n"
-            f"新版内容：\n{notes}\n\n"
-            "是否打开下载页面？"
-        )
+        return "\n\n".join(f"•  {note}" for note in (localized or self._update.notes))
 
     def _open_download_page(self):
         url = (
@@ -326,6 +334,9 @@ class FirstRunWizard(QDialog):
         root.setSpacing(13)
         header = QHBoxLayout()
         header.addWidget(brand_row(), 1)
+        self.guide_button = GuideButton(self._ui_language, "setup")
+        header.addWidget(self.guide_button)
+        header.addSpacing(10)
         self._step_number = QLabel()
         self._step_number.setStyleSheet("color:#73e3be; font-size:15px; font-weight:600;")
         header.addWidget(self._step_number)
@@ -338,6 +349,8 @@ class FirstRunWizard(QDialog):
         self.stack.addWidget(scroll_page(self._build_finish_page()))
         self.stack.currentChanged.connect(self._refresh_buttons)
         self.stack.currentChanged.connect(self._show_step)
+        self.wizard_provider_combo.currentIndexChanged.connect(self._refresh_guide)
+        self.wizard_endpoint_input.textChanged.connect(self._refresh_guide)
         self._show_step(0)
         Segments(self.audio_source_selector.mode)
 
@@ -366,9 +379,18 @@ class FirstRunWizard(QDialog):
         self._refresh_ui_language()
         self._refresh_buttons()
         self._wizard_source_changed()
+        self.wizard_language_combo.setFocus()
 
     def _show_step(self, index):
         self._step_number.setText(f"{index + 1}  /  {self.stack.count()}")
+        self._refresh_guide()
+
+    def _refresh_guide(self):
+        index = self.stack.currentIndex()
+        topic = ("setup", "api", "audio", "keys")[index]
+        if index == 1:
+            topic = translation_topic(self.wizard_provider_combo.currentData(), self.wizard_endpoint_input.text())
+        self.guide_button.set_topic(self._ui_language, topic)
 
     def _build_language_page(self) -> QWidget:
         page = QWidget()
@@ -659,6 +681,7 @@ class FirstRunWizard(QDialog):
 
         self._fill_wizard_translation_providers()
         self._refresh_wizard_translation_provider_ui()
+        self._refresh_guide()
         self._fill_wizard_audio_devices()
         if self.stack.currentIndex() == self.stack.count() - 1:
             self._refresh_summary()
@@ -808,7 +831,7 @@ class FirstRunWizard(QDialog):
                 return
             missing_field = missing_api_field(self.translation_config)
             if missing_field:
-                dialog = ApiConfigurationRequiredDialog(self._ui_language, self)
+                dialog = ApiConfigurationRequiredDialog(self._ui_language, self, topic=self.guide_button.topic)
                 result = dialog.exec_()
                 dialog.deleteLater()
                 if result != dialog.SKIP:

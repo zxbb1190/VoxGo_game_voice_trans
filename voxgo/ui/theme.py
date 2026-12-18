@@ -38,6 +38,9 @@ QPushButton#primary { background:$mint; color:#10332d; font-weight:600; border:1
 QPushButton#primary:hover { background:#93f2d3; }
 QPushButton#primary:pressed { background:#53c8a3; }
 QPushButton#primary:focus { border-color:#e2fff5; }
+QPushButton#guideLink { background:transparent; border-color:transparent; padding:3px 8px; color:$mint; }
+QPushButton#guideLink:hover { background:$tint; }
+QPushButton#guideLink:focus { border-color:$mint; }
 QPushButton#nav { border:1px solid transparent; text-align:left; padding:7px 12px; font-size:14px; background:transparent; color:#c2d0df; }
 QPushButton#nav:hover { background:#1c2b38; }
 QPushButton#nav:checked { color:$mint; background:$tint; font-weight:600; }

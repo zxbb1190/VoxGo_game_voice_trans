@@ -2,22 +2,39 @@
 import base64
 import json
 from contextlib import contextmanager
+import errno
+import http.client
 import os
 from pathlib import Path
 import sys
 import tempfile
 import time
 import urllib.error
-from voxgo import network
 import urllib.request
+from urllib.parse import urlparse
+
+from voxgo import network
 
 from voxgo.runtime.paths import packaged_root
-from voxgo.update.checker import UpdateCheckResult
-from voxgo.update.installer import download_package
+from voxgo.update.checker import UpdateCheckResult, UpdateInfo
+from voxgo.update.installer import UpdateInstallError, UpdateStorageError, download_package
+from voxgo.update.patch_sources import patch_urls
 from voxgo.update.patches import (
-    APP, MAX_INDEX, METADATA, WORK, atomic_write, digest_bytes, encoded, identity, load_json,
+    APP, MAX_INDEX, METADATA, WORK, atomic_write, digest_bytes, encoded, file_hash, identity, load_json,
     safe_path, verify_route,
 )
+
+
+def patch_enabled(root):
+    for path in (root / 'user_settings.json', root / 'config.json', root / '_internal/config.json'):
+        if path.is_file():
+            try:
+                settings = load_json(path).get('update', {})
+                if 'enabled' in settings:
+                    return settings['enabled'] is True
+            except (OSError, ValueError, TypeError, AttributeError):
+                return False
+    return True
 
 
 def installed(root):
@@ -116,7 +133,59 @@ def fetch_index(base, edition, product_version=None):
     return json.loads(data)
 
 
-def stage(root, index, download=download_package, cancelled=lambda: False, product_version=None):
+def pending_version(root):
+    """Check the staged target before offering a restart or closing the running app."""
+    pending = safe_path(root, WORK + '/pending')
+    index = load_json(safe_path(pending, 'index.json'))
+    base = load_json(root / METADATA)
+    state = installed(root)
+    selected = verify_route(index, base, state['revision'])
+    if not selected or selected[1]['source_tree'] != digest_bytes(encoded(state['files'])):
+        raise ValueError('Patch no longer matches this installation')
+    target, route, _ = selected
+    archive = safe_path(pending, 'payload.zip')
+    if archive.stat().st_size != route['size'] or file_hash(archive) != route['sha256']:
+        raise ValueError('Patch checksum mismatch')
+    signed = json.loads(base64.b64decode(index['payload']))
+    return signed.get('product_version') or f"{base['base']} r{target}"
+
+
+def _download_patch(tag, route, archive, cancelled, download):
+    from loguru import logger
+
+    class Cancellation:
+        is_set = staticmethod(cancelled)
+
+    digest, size = route['sha256'], route['size']
+    urls = patch_urls(tag, digest)
+    for url in urls:
+        if cancelled():
+            return False
+        try:
+            options = dict(cancel=Cancellation(), max_bytes=size)
+            if download is None:
+                download_package(url, digest, archive, patch=True, **options)
+            else:
+                download(url, digest, archive, **options)
+                if file_hash(archive) != digest:
+                    raise UpdateInstallError('Patch checksum mismatch')
+            if archive.stat().st_size != size:
+                raise UpdateInstallError('Unexpected patch size')
+            logger.info('Patch verified from {}', urlparse(url).hostname if download is None else 'local copy')
+            return True
+        except (OSError, http.client.HTTPException, UpdateInstallError, ValueError) as exc:
+            archive.unlink(missing_ok=True)
+            if cancelled():
+                return False
+            if (url == urls[-1] or isinstance(exc, (PermissionError, UpdateStorageError))
+                    or getattr(exc, 'errno', None) in (errno.ENOSPC, errno.EROFS)):
+                raise
+            logger.warning('Patch source {} failed ({}), retrying via {}',
+                           urlparse(url).hostname, type(exc).__name__, urlparse(urls[-1]).hostname)
+    return False
+
+
+def stage(root, index, download=None, cancelled=lambda: False, product_version=None):
     base = load_json(root / METADATA)
     current = installed(root)['revision']
     selected = verify_route(index, base, current)
@@ -126,6 +195,8 @@ def stage(root, index, download=download_package, cancelled=lambda: False, produ
     signed = json.loads(base64.b64decode(index['payload']))
     if signed.get('product_version') != product_version:
         raise ValueError('Signed patch targets another product version')
+    version = product_version or f"{base['base']} r{target}"
+    ready = UpdateCheckResult('patch_ready', update=UpdateInfo(latest=version))
     tag = f'v{product_version}' if product_version else f"patch-v{base['base']}-r{target}"
     work = safe_path(root, WORK)
     work.mkdir(exist_ok=True)
@@ -135,23 +206,20 @@ def stage(root, index, download=download_package, cancelled=lambda: False, produ
     with file_lock(safe_path(work, 'download.lock')):
         pending = safe_path(work, 'pending')
         if pending.exists():
-            return UpdateCheckResult('patch_ready')
+            if pending_version(root) != version:
+                raise ValueError('Another patch is already staged')
+            return ready
         with tempfile.TemporaryDirectory(dir=work, prefix='download-') as temporary:
             candidate = Path(temporary) / 'pending'
             candidate.mkdir()
-            url = ('https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/'
-                   f"{tag}/{route['sha256']}.zip")
-            class Cancellation:
-                is_set = staticmethod(cancelled)
             archive = candidate / 'payload.zip'
-            download(url, route['sha256'], archive, cancel=Cancellation(), max_bytes=route['size'])
-            if archive.stat().st_size != route['size']:
-                raise ValueError('Unexpected patch size')
+            if not _download_patch(tag, route, archive, cancelled, download):
+                return None
             atomic_write(candidate / 'index.json', encoded(index))
             if cancelled():
                 return None
             candidate.rename(pending)
-    return UpdateCheckResult('patch_ready')
+    return ready
 
 
 def check_patch(version, settings, cancelled, product_version=None):

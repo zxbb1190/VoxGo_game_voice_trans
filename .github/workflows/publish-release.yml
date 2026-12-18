@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, for example 0.7.1"
+        description: "Release version, for example 0.7.2"
         required: true
-        default: "0.7.1"
+        default: "0.7.2"
       register_only:
         description: "Only register and verify credentials. Do not build or publish."
         type: boolean
@@ -79,14 +79,15 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: ${{ env.APP_VERSION == '0.7.2' && '3.10.11' || '3.10' }}
 
       - name: Install dependencies
         shell: powershell
         run: |
-          if ($env:APP_VERSION -eq '0.7.1') {
-            git show patch-base-v0.7.0:patch-requirements.txt | Set-Content -Encoding ascii patch-constraints.txt
-            if ($LASTEXITCODE) { throw "Missing 0.7.0 dependency snapshot" }
+          if ($env:APP_VERSION -in '0.7.1','0.7.2') {
+            $base = if ($env:APP_VERSION -eq '0.7.2') { '0.7.1' } else { '0.7.0' }
+            git show "patch-base-v${base}:patch-requirements.txt" | Set-Content -Encoding ascii patch-constraints.txt
+            if ($LASTEXITCODE) { throw "Missing $base dependency snapshot" }
             $env:PIP_CONSTRAINT = (Resolve-Path patch-constraints.txt).Path
           }
           python -m venv .venv-win
@@ -102,20 +103,30 @@ jobs:
           .\.venv-win\Scripts\python.exe -m unittest discover -s tests -v
 
       - name: Download official upgrade sources and reuse their protected models and CUDA libraries
-        if: env.APP_VERSION == '0.7.1'
+        if: env.APP_VERSION == '0.7.1' || env.APP_VERSION == '0.7.2'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          foreach ($edition in 'lite','full','full-cuda') {
-            gh release download v0.7.0 --pattern "VoxGo-v0.7.0-$edition.zip" --dir build/upgrade-source
-            if ($LASTEXITCODE) { throw "Cannot retrieve the published $edition base" }
+          $previous = (Get-Content docs/update.json -Raw | ConvertFrom-Json).latest
+          $versions = @('0.7.0')
+          if ($env:APP_VERSION -eq '0.7.2') {
+            if ($previous -ne '0.7.1') { throw "Expected 0.7.1 before transition" }
+            $versions += '0.7.1'
+            gh release download v0.7.1 --pattern "[0-9a-f]*.zip" --dir build/upgrade-source
+            if ($LASTEXITCODE) { throw "Cannot retrieve the signed 0.7.1 upgrade payloads" }
           }
-          .\.venv-win\Scripts\python.exe scripts/windows_acceptance/verify_product_upgrade.py --edition full-cuda --archive build/upgrade-source/VoxGo-v0.7.0-full-cuda.zip --restore-runtime
+          foreach ($version in $versions) {
+            foreach ($edition in 'lite','full','full-cuda') {
+              gh release download "v$version" --pattern "VoxGo-v$version-$edition.zip" --dir build/upgrade-source
+              if ($LASTEXITCODE) { throw "Cannot retrieve the published $version $edition base" }
+            }
+          }
+          .\.venv-win\Scripts\python.exe scripts/windows_acceptance/verify_product_upgrade.py --edition full-cuda --archive "build/upgrade-source/VoxGo-v$previous-full-cuda.zip" --restore-runtime
           if ($LASTEXITCODE) { throw "Protected asset verification failed" }
 
       - name: Collect CUDA runtime
-        if: env.APP_VERSION != '0.7.1'
+        if: env.APP_VERSION != '0.7.1' && env.APP_VERSION != '0.7.2'
         shell: powershell
         run: |
           .\scripts\collect_cuda_runtime.ps1 -InstallNvidiaPipPackages
@@ -148,12 +159,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Release notes or artifact hashing failed" }
 
       - name: Prepare optional cross-version patches
-        if: hashFiles(format('docs/releases/v{0}.patch-sources.json', env.APP_VERSION)) != ''
+        id: routes
+        if: env.APP_VERSION == '0.7.2' || hashFiles(format('docs/releases/v{0}.patch-sources.json', env.APP_VERSION)) != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           VOXGO_PATCH_SIGNING_KEY: ${{ secrets.VOXGO_PATCH_SIGNING_KEY }}
-        run: .\.venv-win\Scripts\python scripts/product_release_routes.py prepare --product $env:APP_VERSION
+        run: |
+          .\.venv-win\Scripts\python scripts/product_release_routes.py prepare --product $env:APP_VERSION
+          if ($LASTEXITCODE) { throw "Patch preparation failed" }
+          if (Test-Path build/product-routes/assets) { "prepared=true" >> $env:GITHUB_OUTPUT }
 
       - name: Require all three signed 0.7.0 upgrades to pass before publishing 0.7.1
         if: env.APP_VERSION == '0.7.1'
@@ -162,6 +177,56 @@ jobs:
           foreach ($edition in 'lite','full','full-cuda') {
             .\.venv-win\Scripts\python.exe scripts/windows_acceptance/verify_product_upgrade.py --edition $edition --archive "build/upgrade-source/VoxGo-v0.7.0-$edition.zip"
             if ($LASTEXITCODE) { throw "Upgrade or rollback failed for $edition" }
+          }
+
+      - name: Require all nine signed Windows upgrades and rollbacks before publishing 0.7.2
+        if: env.APP_VERSION == '0.7.2'
+        shell: pwsh
+        env:
+          TRANSITION_FILES: ${{ steps.routes.outputs.transition_files }}
+        run: |
+          if (-not $env:TRANSITION_FILES) { throw "Missing verified transition ZIPs" }
+          .\.venv-win\Scripts\python.exe scripts/windows_acceptance/verify_transition.py
+          if ($LASTEXITCODE) { throw "0.7.2 transition acceptance failed" }
+
+      - name: Retain signed transition results and public indices
+        if: env.APP_VERSION == '0.7.2'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-transition-0.7.2
+          path: |
+            build/product-routes/acceptance.json
+            build/product-routes/indices/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Check out the independent patch publisher
+        if: steps.routes.outputs.prepared == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: zxbb1190/VoxGo-patches
+          ref: main
+          path: build/patch-publisher
+          ssh-key: ${{ secrets.VOXGO_PATCH_DEPLOY_KEY }}
+
+      - name: Publish and read back cross-version assets in VoxGo-patches
+        if: steps.routes.outputs.prepared == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\.venv-win\Scripts\python scripts/product_release_routes.py publish --product $env:APP_VERSION
+
+      - name: Mirror verified patch ZIPs to GitCode and check public downloads
+        if: steps.routes.outputs.prepared == 'true'
+        shell: pwsh
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          .\.venv-win\Scripts\python scripts/publish_gitcode_patches.py --tag "$env:TAG_NAME" --assets build/product-routes/assets
+          if ($LASTEXITCODE) {
+            Write-Warning "GitCode patch verification failed. The verified GitHub backup remains available."
+            "GitCode patch mirror needs attention for $env:TAG_NAME. The verified GitHub backup remains available." >> $env:GITHUB_STEP_SUMMARY
+            exit 0
           }
 
       - name: Archive patch build inputs
@@ -174,6 +239,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG_NAME }}
+          target_commitish: ${{ github.sha }}
           name: VoxGo ${{ env.APP_VERSION }}
           body_path: release-notes.md
           files: |
@@ -181,16 +247,10 @@ jobs:
             release/VoxGo-v${{ env.APP_VERSION }}-full.zip
             release/VoxGo-v${{ env.APP_VERSION }}-full-cuda.zip
             release/VoxGo-v${{ env.APP_VERSION }}-cuda-runtime.zip
+            ${{ steps.routes.outputs.transition_files }}
           fail_on_unmatched_files: true
           make_latest: true
           overwrite_files: true
-
-      - name: Upload and read back cross-version payloads
-        if: hashFiles(format('docs/releases/v{0}.patch-sources.json', env.APP_VERSION)) != ''
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .\.venv-win\Scripts\python scripts/product_release_routes.py publish --product $env:APP_VERSION
 
       - name: Sync GitCode Lite mirror
         id: gitcode_mirror
@@ -223,7 +283,7 @@ jobs:
           git fetch origin main:refs/remotes/origin/main
           git checkout -B main origin/main
 
-          if (Test-Path 'build/product-routes/indices') {
+          if ('${{ steps.routes.outputs.prepared }}' -eq 'true') {
             New-Item -ItemType Directory -Force docs/patches | Out-Null
             Copy-Item -Path 'build/product-routes/indices/*' -Destination 'docs/patches' -Recurse -Force
             git add -- docs/patches

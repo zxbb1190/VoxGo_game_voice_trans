@@ -4,6 +4,7 @@ from PyQt5.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayo
 
 from voxgo.i18n import ui_text
 from voxgo.translation.base import endpoint_requires_api_key, is_placeholder_api_key
+from voxgo.ui.guide import GuideButton
 
 
 def missing_api_field(config):
@@ -29,7 +30,7 @@ class ApiConfigurationRequiredDialog(QDialog):
     SKIP = 1
     CONFIGURE = 2
 
-    def __init__(self, language, parent=None):
+    def __init__(self, language, parent=None, *, topic="api"):
         super().__init__(parent)
         from voxgo.ui.theme import style_dialog
         style_dialog(self)
@@ -41,6 +42,8 @@ class ApiConfigurationRequiredDialog(QDialog):
             "Translation API setup is incomplete. Choose Configure API to finish entering the settings, or Skip and continue to complete API setup later in Settings."))
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
+        self.guide_button = GuideButton(language, topic)
+        layout.addWidget(self.guide_button, 0, Qt.AlignLeft)
         buttons = QHBoxLayout()
         buttons.addStretch()
         self.skip_button = QPushButton(ui_text(language, "继续跳过", "Skip and continue"))

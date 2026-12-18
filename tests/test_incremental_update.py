@@ -4,8 +4,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -101,6 +104,68 @@ class RevisionTests(unittest.TestCase):
             shutil.copyfile(self.out / (checksum + '.zip'), destination)
         return stage(self.app, index, local)
 
+    def test_restart_rechecks_staged_patch_and_respects_disabled_setting(self):
+        from voxgo.update import patch_restart
+
+        result = self.stage(self.first)
+        self.assertEqual(result.update.latest, '0.6.2 r1')
+        self.assertEqual(self.stage(self.first).update.latest, result.update.latest)
+        (self.app / 'VoxGo.exe').touch()
+        with patch.object(patch_restart, '_patch_root', return_value=self.app), \
+                patch.object(patch_restart, '_wait_and_restart') as restart:
+            with self.assertRaises(RuntimeError):
+                patch_restart.launch_patch_restart('0.7.1')
+            settings = self.app / 'user_settings.json'
+            settings.write_bytes(b'{"update":{"enabled":false}}')
+            with self.assertRaises(RuntimeError):
+                patch_restart.launch_patch_restart(result.update.latest)
+            settings.write_bytes(b'{"update":{"enabled":true}}')
+            payload = self.app / WORK / 'pending/payload.zip'
+            data = payload.read_bytes()
+            payload.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+            with self.assertRaises(ValueError):
+                patch_restart.launch_patch_restart(result.update.latest)
+            restart.assert_not_called()
+            self.assertEqual((self.app / APP).read_bytes(), b'old')
+
+    def test_windows_restart_waits_for_previous_process_before_starting_launcher(self):
+        from voxgo.update.patch_restart import _wait_and_restart
+
+        # A stand-in launcher records the working directory without touching the
+        # active VoxGo instance, its global Windows mutex or any user settings.
+        shell = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+        launcher = self.app / 'VoxGo.exe'
+        source = '''public class Program {
+            public static void Main() {
+                System.IO.File.WriteAllText("started.tmp", "ok");
+                System.IO.File.Move("started.tmp", "relaunched");
+            }
+        }'''
+        subprocess.run([str(shell), '-NoProfile', '-NonInteractive', '-Command',
+                        "Add-Type -TypeDefinition $env:TEST_PROGRAM -OutputAssembly $env:TEST_EXE -OutputType WindowsApplication"],
+                       env=dict(os.environ, TEST_PROGRAM=source, TEST_EXE=str(launcher)),
+                       check=True, capture_output=True, timeout=30)
+        marker = self.app / 'relaunched'
+        with subprocess.Popen([sys.executable, '-c', 'import sys;sys.stdin.read()'], stdin=subprocess.PIPE) as client:
+            helper = _wait_and_restart(launcher, client.pid)
+            self.assertIsNone(helper.poll())
+            self.assertFalse(marker.exists())
+            client.communicate(timeout=10)
+            self.assertEqual(helper.wait(timeout=10), 0)
+        deadline = time.monotonic() + 5
+        while not marker.is_file() and time.monotonic() < deadline:
+            time.sleep(.05)
+        self.assertEqual(marker.read_text(), 'ok')
+        # The marker can be visible before Windows releases the stand-in executable.
+        while True:
+            try:
+                launcher.unlink()
+                break
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.05)
+
     def test_direct_routes_and_protected_files(self):
         (self.target / APP).write_bytes(b'newer')
         second, _ = build(self.target, [self.base, self.rev1], 2, self.key, self.out)
@@ -155,6 +220,96 @@ class RevisionTests(unittest.TestCase):
             fetch.return_value = None
             runtime._run(settings, True, overlay, lambda: False)
             self.assertIs(overlay.handle_update_check_result.call_args.args[0], available)
+
+    def test_signed_legacy_and_new_routes_choose_their_own_repository(self):
+        for version, product, repo in (
+            ('0.7.0', '0.7.1', 'VoxGo_game_voice_trans'),
+            ('0.7.2', '0.7.3', 'VoxGo-patches'),
+            ('0.7.2', None, 'VoxGo-patches'),
+        ):
+            with self.subTest(version=version, product=product):
+                app = self.app.parent / f'{version}-{product}'
+                shutil.copytree(self.app, app)
+                base = dict(self.base, base=version)
+                (app / METADATA).write_bytes(encoded(base))
+                index, _ = build(self.target, [base], 1, self.key, self.out, product)
+                tag = f'v{product}' if product else f'patch-v{version}-r1'
+
+                def fetch(url, digest, destination, **kwargs):
+                    host = 'github.com' if version == '0.7.0' else 'gitcode.com'
+                    self.assertEqual(url, f'https://{host}/zxbb1190/{repo}/releases/download/{tag}/{digest}.zip')
+                    self.assertIs(kwargs['patch'], True)
+                    shutil.copyfile(self.out / (digest + '.zip'), destination)
+
+                with patch('voxgo.update.patch_client.download_package', side_effect=fetch) as download:
+                    self.assertEqual(stage(app, index, product_version=product).status, 'patch_ready')
+                    download.assert_called_once()
+                patch_install.launch_updated(app, lambda _: Mock())
+                self.assertEqual(installed(app)['revision'], 1)
+                self.assertEqual((app / APP).read_bytes(), (self.target / APP).read_bytes())
+
+    def test_mirror_retry_stages_only_a_verified_copy_and_cancellation_never_retries(self):
+        from voxgo.update.installer import UpdateInstallError
+        base = dict(self.base, base='0.7.2')
+        index, _ = build(self.target, [base], 1, self.key, self.out, '0.7.3')
+        for mode in ('timeout', 'corrupt', 'cancel', 'both_failed', 'not_found'):
+            with self.subTest(mode=mode):
+                app = self.app.parent / mode
+                shutil.copytree(self.app, app)
+                (app / METADATA).write_bytes(encoded(base))
+                seen = []
+                cancelled = threading.Event()
+
+                def download(url, digest, destination, **kwargs):
+                    self.assertFalse(destination.exists())
+                    seen.append(url)
+                    if len(seen) == 1:
+                        destination.write_bytes(b'partial download')
+                        if mode == 'cancel':
+                            cancelled.set()
+                        if mode == 'corrupt':
+                            return
+                        if mode == 'not_found':
+                            raise UpdateInstallError('HTTP 404')
+                        raise TimeoutError()
+                    if mode == 'both_failed':
+                        raise OSError('offline')
+                    shutil.copyfile(self.out / (digest + '.zip'), destination)
+
+                if mode == 'both_failed':
+                    with self.assertRaises(OSError):
+                        stage(app, index, download, cancelled.is_set, '0.7.3')
+                else:
+                    result = stage(app, index, download, cancelled.is_set, '0.7.3')
+                    if mode == 'cancel':
+                        self.assertIsNone(result)
+                    else:
+                        self.assertEqual(result.status, 'patch_ready')
+                        self.assertEqual(result.update.latest, '0.7.3')
+                self.assertTrue(seen[0].startswith('https://gitcode.com/zxbb1190/VoxGo-patches/'))
+                if mode == 'cancel':
+                    self.assertEqual(len(seen), 1)
+                else:
+                    self.assertEqual(seen, [seen[0], seen[0].replace('gitcode.com', 'github.com')])
+                self.assertEqual((app / WORK / 'pending').exists(), mode not in ('cancel', 'both_failed'))
+                self.assertEqual((app / APP).read_bytes(), b'old')
+
+    def test_later_product_only_signs_routes_for_migrated_revisions(self):
+        from scripts.product_release_routes import prepare_edition
+
+        history = self.out / 'history'
+        history.mkdir()
+        sources = [dict(self.base, base='0.7.1'), dict(self.rev1, base='0.7.1', product_version='0.7.2')]
+        for number, source in enumerate(sources):
+            (history / f'lite-r{number}.inventory.json').write_bytes(encoded(source))
+        (self.target / APP).write_bytes(b'next version')
+        full_zip = self.out / 'full.zip'
+        full_zip.write_bytes(bytes(8192))
+        self.assertTrue(prepare_edition(self.target, full_zip, history, sources,
+                                        self.key, self.out, '0.7.3', minimum=1))
+        index = json.loads((self.out / 'indices/0.7.1/to-0.7.3/lite.json').read_bytes())
+        self.assertEqual(set(json.loads(base64.b64decode(index['payload']))['routes']), {'1'})
+        self.assertEqual(verify_route(index, sources[0], 1)[0], 2)
 
     def test_product_release_prepares_download_assets_and_hides_incompatible_routes(self):
         from scripts.product_release_routes import prepare_edition

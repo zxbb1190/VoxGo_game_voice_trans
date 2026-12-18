@@ -33,7 +33,7 @@ from voxgo.app_info import APP_NAME, APP_VERSION
 from voxgo.i18n import UI_LANGUAGE_ZH, normalize_ui_language, localize_text, set_qt_ui_language
 from voxgo.languages import DEFAULT_TARGET_LANGUAGE, ONLINE_DIRECTIONS, normalize_language_flow
 from voxgo.translation import TranslationConfig
-from voxgo.update.checker import UpdateCheckResult, UpdateInfo, UpdateSettings
+from voxgo.update.checker import UpdateCheckResult, UpdateSettings
 from voxgo.ui.config_models import (
     AudioDeviceConfig,
     DebugConfig,
@@ -245,7 +245,7 @@ class GameOverlay(OverlayPresentation, QWidget):
         self._first_run_wizard = None
         self._fullscreen_help_dialog = None
         self._paused = False
-        self._pending_update: Optional[UpdateInfo] = None
+        self._pending_update: Optional[UpdateCheckResult] = None
         self._update_prompt_dialog = None
         self._update_notice_shown_version = ""
         self._fade_timer = QTimer()
@@ -1096,8 +1096,9 @@ class GameOverlay(OverlayPresentation, QWidget):
             self._settings_dialog.presentation_changed.connect(self._apply_presentation_settings)
             self._settings_dialog.model_recovery_requested.connect(self.model_recovery_requested.emit)
             self._settings_dialog.live_check_requested.connect(self.live_check_requested.emit)
+            self._settings_dialog.update_now_requested.connect(self._install_pending_update)
             if self._pending_update:
-                self._settings_dialog.show_pending_update(self._pending_update)
+                self._settings_dialog.set_update_check_result(self._pending_update)
             self._set_update_badge_visible(False)
             self._settings_dialog.show()
             self._settings_dialog.raise_()
@@ -1328,41 +1329,58 @@ class GameOverlay(OverlayPresentation, QWidget):
 
     def _handle_update_check_result(self, result: UpdateCheckResult, manual: bool = False):
         self._handle_update_checking(False)
-        if self._settings_dialog and self._settings_dialog.isVisible():
-            self._settings_dialog.set_update_check_result(result)
-
-        update = getattr(result, "update", None)
-        if getattr(result, "status", "") == "available" and update:
-            self._pending_update = update
-            self._set_update_badge_visible(True)
-            self._show_update_prompt(update, manual)
+        if not manual and not self.update_config.enabled:
             return
-
-        if manual:
+        dialog = self._update_prompt_dialog
+        if dialog and dialog.install_panel.busy:
+            return
+        if result.status == "patch_ready" and not self.update_config.enabled:
+            result = UpdateCheckResult("patch_available")
+        actionable = result.status in ("available", "patch_ready") and result.update is not None
+        if actionable:
+            self._pending_update = result
+        elif result.status not in ("error", "patch_error"):
             self._pending_update = None
-            self._set_update_badge_visible(False)
+            if dialog and dialog.isVisible():
+                dialog.close()
+        if self._settings_dialog:
+            self._settings_dialog.set_update_check_result(self._pending_update or result)
+        self._set_update_badge_visible(bool(self._pending_update))
+        if actionable:
+            self._show_update_prompt(result, manual)
 
-    def _show_update_prompt(self, update: UpdateInfo, manual: bool = False):
-        if not update:
-            return
-        version = str(getattr(update, "latest", "") or "").strip()
+    def _install_pending_update(self):
+        if self._pending_update:
+            self._show_update_prompt(self._pending_update, manual=True, start_now=True)
+
+    def _show_update_prompt(self, result: UpdateCheckResult, manual=False, start_now=False):
+        version = result.update.latest
+        patch_ready = result.status == "patch_ready"
+        dialog = self._update_prompt_dialog
+        if dialog and dialog.isVisible() and (
+            dialog._update.latest != version or dialog.patch_ready != patch_ready
+        ):
+            if dialog.install_panel.busy:
+                return
+            dialog.close()
         if not manual and version == self._update_notice_shown_version:
             return
         self._update_notice_shown_version = version
-        if self._update_prompt_dialog and self._update_prompt_dialog.isVisible():
-            self._update_prompt_dialog.raise_()
-            self._update_prompt_dialog.activateWindow()
-            return
-        self._update_prompt_dialog = UpdatePromptDialog(
-            update,
-            self.app_version,
-            self._ignore_update_version,
-            self._ui_language(),
-            self,
-        )
-        self._update_prompt_dialog.show()
-        self._update_prompt_dialog.raise_()
-        self._update_prompt_dialog.activateWindow()
+        if not dialog or not dialog.isVisible():
+            if dialog:
+                dialog.deleteLater()
+            dialog = UpdatePromptDialog(
+                result.update, self.app_version, self._ignore_update_version, self._ui_language(), self,
+                patch_ready=patch_ready,
+            )
+            self._update_prompt_dialog = dialog
+            dialog.setAttribute(Qt.WA_ShowWithoutActivating, not manual)
+            dialog.show()
+        if manual:
+            dialog.raise_()
+            dialog.activateWindow()
+        if start_now:
+            dialog.install_panel.button.click()
 
     def _ignore_update_version(self, version: str):
         self.update_config.ignored_version = str(version or "").strip().lstrip("v")
@@ -1419,6 +1437,9 @@ class GameOverlay(OverlayPresentation, QWidget):
         self.app_config = app_config or self.app_config or RuntimeConfig()
         self.app_config.language = normalize_ui_language(getattr(self.app_config, "language", UI_LANGUAGE_ZH))
         self.update_config = update_config or self.update_config
+        if not self.update_config.enabled and self._pending_update and self._pending_update.status == "patch_ready":
+            # The installed launcher skips staged patches when automatic updates are off.
+            self._handle_update_check_result(UpdateCheckResult("patch_available"), manual=True)
         self.setWindowOpacity(1.0 if self.is_cinema() else self.config.opacity)
         self._apply_styles()
         self._refresh_appearance_icons()
@@ -2001,6 +2022,8 @@ class GameOverlay(OverlayPresentation, QWidget):
         """Prevent auxiliary dialogs from starting more work while quitting."""
         self._model_preparation_status.stop()
         self._stop_cinema_hover()
+        if self._update_prompt_dialog:
+            self._update_prompt_dialog.hide()
         monitors = []
         for dialog in (self._settings_dialog, self._first_run_wizard):
             if dialog:

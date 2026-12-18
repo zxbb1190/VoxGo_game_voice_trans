@@ -19,7 +19,8 @@ from urllib.parse import quote, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 
-API = "https://api.gitcode.com/api/v5/repos/zxbb1190/VoxGo/releases"
+API_ROOT = "https://api.gitcode.com/api/v5"
+API = API_ROOT + "/repos/zxbb1190/VoxGo/releases"
 TAG_PATTERN = re.compile(r"v\d+\.\d+\.\d+\Z")
 
 
@@ -38,9 +39,9 @@ def _request(url: str, *, method: str = "GET", data=None, headers=None, timeout=
         raise PublishError(f"GitCode {method} network request failed") from None
 
 
-def _api_json(path: str, token: str, *, method="GET", payload=None, params=None):
+def _api_json(path: str, token: str, *, method="GET", payload=None, params=None, api=API):
     query = {"access_token": token, **(params or {})}
-    url = f"{API}{path}?{urlencode(query)}"
+    url = f"{api}{path}?{urlencode(query)}"
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if body is not None else {}
     with _request(url, method=method, data=body, headers=headers) as response:
@@ -81,9 +82,48 @@ def _asset_url(release: dict, filename: str):
         if isinstance(asset, dict) and asset.get("name") == filename:
             url = asset.get("browser_download_url")
             if not url:
-                raise PublishError("GitCode release lists the Lite asset without a download URL")
+                raise PublishError("GitCode attachment has no download URL")
             return url
     return None
+
+
+def ensure_attachment(release, package, tag, token, api_json, *, buffer_limit=0):
+    """Upload a missing file without overwriting an existing release attachment."""
+    size = package.stat().st_size
+    tag_path = f"/tags/{quote(tag, safe='')}"
+    download_url = _asset_url(release, package.name)
+    if not download_url:
+        upload = api_json(
+            f"/{quote(tag, safe='')}/upload_url", token,
+            params={"file_name": package.name},
+        )
+        upload_url = upload.get("url")
+        parsed_upload = urlparse(upload_url or "")
+        if parsed_upload.scheme != "https" or not parsed_upload.hostname:
+            raise PublishError("GitCode returned an invalid upload URL")
+        upload_headers = upload.get("headers")
+        if not isinstance(upload_headers, dict) or not all(
+            isinstance(key, str) and isinstance(value, str)
+            for key, value in upload_headers.items()
+        ):
+            raise PublishError("GitCode returned invalid upload headers")
+        upload_headers["Content-Length"] = str(size)
+        with package.open("rb") as source:
+            body = source.read() if size <= buffer_limit else source
+            with _request(upload_url, method="PUT", data=body,
+                          headers=upload_headers, timeout=600) as response:
+                if response.status not in (200, 201, 204):
+                    raise PublishError(f"GitCode upload returned HTTP {response.status}")
+
+        for attempt in range(12):
+            release = api_json(tag_path, token)
+            download_url = _asset_url(release, package.name)
+            if download_url:
+                break
+            if attempt < 11:
+                time.sleep(5)
+        if not download_url:
+            raise PublishError("Upload finished but the asset is absent from the GitCode release")
 
 
 def publish(*, tag: str, package: Path, notes: str, token: str,
@@ -127,38 +167,7 @@ def publish(*, tag: str, package: Path, notes: str, token: str,
     if release.get("tag_name") != tag:
         raise PublishError("GitCode returned a release for the wrong tag")
 
-    download_url = _asset_url(release, package.name)
-    if not download_url:
-        upload = _api_json(
-            f"/{quote(tag, safe='')}/upload_url", token,
-            params={"file_name": package.name},
-        )
-        upload_url = upload.get("url")
-        parsed_upload = urlparse(upload_url or "")
-        if parsed_upload.scheme != "https" or not parsed_upload.hostname:
-            raise PublishError("GitCode returned an invalid upload URL")
-        upload_headers = upload.get("headers")
-        if not isinstance(upload_headers, dict) or not all(
-            isinstance(key, str) and isinstance(value, str)
-            for key, value in upload_headers.items()
-        ):
-            raise PublishError("GitCode returned invalid upload headers")
-        upload_headers["Content-Length"] = str(size)
-        with package.open("rb") as source:
-            with _request(upload_url, method="PUT", data=source,
-                          headers=upload_headers, timeout=600) as response:
-                if response.status not in (200, 201, 204):
-                    raise PublishError(f"GitCode upload returned HTTP {response.status}")
-
-        for attempt in range(12):
-            release = _api_json(tag_path, token)
-            download_url = _asset_url(release, package.name)
-            if download_url:
-                break
-            if attempt < 11:
-                time.sleep(5)
-        if not download_url:
-            raise PublishError("Upload finished but the asset is absent from the GitCode release")
+    ensure_attachment(release, package, tag, token, _api_json)
 
     # Verify exactly the public URL that the website exposes, not merely an
     # alternate asset URL returned by the API.

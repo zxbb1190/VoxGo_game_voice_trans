@@ -936,7 +936,7 @@ class VoxGoApp:
         self._tray_retry_timer.start(5000)
         self._flush_pending_notices()
         QTimer.singleShot(300, self._refresh_overlay_audio_devices)
-        QTimer.singleShot(1200, lambda: self._request_update_check(manual=False))
+        self._start_update_timer()
         logger.info("浮窗已启动")
 
     def _retry_tray_icon(self):
@@ -1074,6 +1074,8 @@ class VoxGoApp:
         """Gate work immediately; keep Qt responsive while services are stopped."""
         if getattr(self, "_shutdown_state", "idle") in ("stopping", "complete") or (getattr(self, "_shutdown_thread", None) and self._shutdown_thread.is_alive()):
             return
+        if getattr(self, "_update_timer", None):
+            self._update_timer.stop()
         self._session.stop()
         experience = getattr(self, "_first_success", None)
         if experience:
@@ -1450,8 +1452,17 @@ class VoxGoApp:
         if self._overlay and not self._stopping:
             self._overlay.request_audio_device_refresh()
 
-    def _request_update_check(self, manual: bool = False):
-        self._updates.request(bool(manual), self._overlay, lambda: self._stopping)
+    def _start_update_timer(self):
+        from PyQt5.QtCore import QTimer
+
+        self._update_timer = QTimer(self._qt_app)
+        self._update_timer.timeout.connect(self._request_update_check)
+        # Recheck the local deadline after sleep or manual checks. Only due checks go online.
+        self._update_timer.start(60_000)
+        QTimer.singleShot(1200, lambda: self._request_update_check(startup=True))
+
+    def _request_update_check(self, manual: bool = False, *, startup: bool = False):
+        self._updates.request(bool(manual), self._overlay, lambda: self._stopping, startup=startup)
 
     def _ignore_update_version(self, version: str):
         self._updates.ignore_version(version)

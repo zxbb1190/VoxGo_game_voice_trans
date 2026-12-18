@@ -244,12 +244,16 @@ class LocalModelPanel(BackgroundPanel):
 
 
 class UpdateInstallPanel(BackgroundPanel):
-    def __init__(self, update, language, on_shutdown, parent=None):
+    busy_changed = pyqtSignal(bool)
+
+    def __init__(self, update, language, on_shutdown, parent=None, *, patch_ready=False, immediate=False):
         super().__init__(language, parent)
         from voxgo.update.installer import auto_update_supported, detect_edition
 
         self.update = update
         self.on_shutdown = on_shutdown
+        self.patch_ready = patch_ready
+        self.immediate = immediate
         self.prepared = None
         self.installing = False
         self.button.setText(self.tr_text("下载更新", "Download Update"))
@@ -263,7 +267,7 @@ class UpdateInstallPanel(BackgroundPanel):
         self.cancel_button.hide()
         self.cancel_button.clicked.connect(self._cancel_download)
         self.refresh_source_labels()
-        self.source_combo.setVisible(edition == 'lite' and bool(update.verified_gitcode_lite_url()))
+        self.source_combo.setVisible(not patch_ready and edition == 'lite' and bool(update.verified_gitcode_lite_url()))
         self.layout_box.insertWidget(0, self.source_combo)
         self.layout_box.addWidget(self.cancel_button)
         self.button.setEnabled(supported and edition != 'unknown')
@@ -271,7 +275,22 @@ class UpdateInstallPanel(BackgroundPanel):
             "下载完成后点击安装并重启，保留配置和模型。" if supported else "源码运行不支持自动安装，请通过下载页获取新版。",
             "After downloading, click Install and Restart. Settings and models are preserved." if supported else "Automatic installation is unavailable in source mode. Use the download page.",
         ))
-        if edition == 'unknown':
+        if immediate:
+            self.button.setText(self.tr_text("立即更新", "Update now"))
+            self.button.setObjectName("primary")
+            self.button.setAutoDefault(False)
+            if supported:
+                self.status.setText(self.tr_text(
+                    "下载并校验后，VoxGo 将自动重启。设置和模型会保留。",
+                    "VoxGo will restart after download and verification. Settings and models will be kept.",
+                ))
+        if patch_ready and supported:
+            self.button.setEnabled(True)
+            self.status.setText(self.tr_text(
+                "补丁已就绪。立即更新会重启 VoxGo，稍后更新会在下次启动时安装。",
+                "The patch is ready. Update now to restart VoxGo, or install it at the next launch.",
+            ))
+        elif edition == 'unknown':
             self.status.setText(self.tr_text("无法识别当前安装包类型，请打开下载页手动更新。",
                                              "Cannot identify this edition. Open Downloads to update manually."))
         self.button.clicked.connect(self._action)
@@ -294,11 +313,20 @@ class UpdateInstallPanel(BackgroundPanel):
     def _action(self):
         from voxgo.update.installer import prepare_update, launch_update
 
-        if self.prepared is None:
+        if self.busy or not self.button.isEnabled():
+            return
+        self.busy_changed.emit(True)
+        if self.patch_ready:
+            from voxgo.update.patch_restart import launch_patch_restart
+
+            self.installing = True
+            self.status.setText(self.tr_text("正在准备安装，程序即将退出并重启…", "Preparing installation. VoxGo will close and restart…"))
+            self._start(lambda _: launch_patch_restart(self.update.latest))
+        elif self.prepared is None:
             source = self.source_combo.currentData()
             self.cancel_download.clear()
             self.cancel_button.setEnabled(True)
-            self.cancel_button.setVisible(not self.source_combo.isHidden())
+            self.cancel_button.setVisible(self.immediate or not self.source_combo.isHidden())
             self.source_combo.setEnabled(False)
             self.status.setText(self.tr_text("正在下载并校验更新…", "Downloading and verifying the update…"))
             self._start(lambda progress: prepare_update(self.update, progress=progress, source=source,
@@ -313,7 +341,7 @@ class UpdateInstallPanel(BackgroundPanel):
             result.cleanup()
             self._failed("")
             return
-        self.busy = False
+        self.busy = self.installing
         self.cancel_button.hide()
         self.bar.hide()
         if self.installing:
@@ -321,14 +349,25 @@ class UpdateInstallPanel(BackgroundPanel):
         else:
             self.prepared = result
             self.source_combo.hide()
+            self.button.setEnabled(True)
+            if self.immediate:
+                self._action()
+                return
             self.status.setText(self.tr_text("更新已校验，点击下方按钮安装。", "Update verified. Click below to install."))
             self.button.setText(self.tr_text("安装并重启", "Install and Restart"))
-            self.button.setEnabled(True)
+            self.busy_changed.emit(False)
 
     def _failed(self, message):
+        was_installing = self.installing
         self.installing = False
         self.cancel_button.hide()
         self.source_combo.setEnabled(self.prepared is None)
         super()._failed(message)
-        if self.cancel_download.is_set():
+        self.busy_changed.emit(False)
+        if was_installing:
+            self.status.setText(self.tr_text(
+                "无法启动更新，VoxGo 将继续运行。请重新检查更新后重试。",
+                "Could not start the update. VoxGo is still running. Check for updates and try again.",
+            ))
+        elif self.cancel_download.is_set():
             self.status.setText(self.tr_text("下载已取消，可切换来源后重试。", "Download cancelled. Choose a source and retry."))

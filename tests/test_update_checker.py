@@ -59,6 +59,8 @@ class UpdateCheckerTest(unittest.TestCase):
             fetcher=fetcher,
         )
         self.assertEqual(ignored.status, "ignored")
+        manual = check_for_update("0.2.1", UpdateSettings(ignored_version="0.3.0"), fetcher=fetcher, manual=True)
+        self.assertEqual(manual.status, "available")
 
     def test_manual_check_works_when_auto_check_disabled(self):
         fetcher = lambda url: {"latest": "0.3.0", "channel": "stable"}
@@ -67,11 +69,13 @@ class UpdateCheckerTest(unittest.TestCase):
         self.assertEqual(check_for_update("0.2.1", settings, fetcher=fetcher).status, "disabled")
         self.assertEqual(check_for_update("0.2.1", settings, fetcher=fetcher, manual=True).status, "available")
 
-    def test_daily_check_interval(self):
+    def test_running_check_interval(self):
         settings = UpdateSettings(enabled=True, last_check_at=100)
 
         self.assertFalse(should_check_for_update(settings, now=100 + 60))
-        self.assertTrue(should_check_for_update(settings, now=100 + 24 * 60 * 60))
+        self.assertFalse(should_check_for_update(settings, now=100 + 30 * 60 - 1))
+        self.assertTrue(should_check_for_update(settings, now=100 + 30 * 60))
+        self.assertTrue(should_check_for_update(settings, now=90))
 
     def test_local_manifest_urls_bypass_proxy(self):
         self.assertIsNotNone(_direct_opener_for_local_url("http://127.0.0.1:8010/update.json"))

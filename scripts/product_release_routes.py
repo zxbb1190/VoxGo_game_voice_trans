@@ -13,11 +13,12 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.patch_base_archive import restore
+from scripts.patch_distribution import publish as distribute
 from scripts.revision_release import build, FullReleaseRequired, verify_assets
+from scripts.transition_release import HISTORY, TRANSITION, first_revision, main_release_files, validate_plan
 from voxgo.app_info import APP_VERSION
-from voxgo.update.patches import EDITIONS, file_hash, load_json
-
-VERSION = r'[0-9]+\.[0-9]+\.[0-9]+'
+from voxgo.update.patch_sources import PATCH_REPO, VERSION, repository_for
+from voxgo.update.patches import EDITIONS, load_json
 
 
 def load_history(history, base, edition, tags):
@@ -26,16 +27,19 @@ def load_history(history, base, edition, tags):
         name = f'{edition}-r{revision}.inventory.json'
         if tag == f'patch-v{base}-r{revision}':
             asset = name
+            repository = repository_for(base)
         elif re.fullmatch('v' + VERSION, tag):
             asset = f'patch-{base}-{name}'
+            repository = repository_for(tag[1:])
         else:
             raise ValueError(f'Invalid source tag {tag}')
-        subprocess.run(['gh', 'release', 'download', tag, '-p', asset, '-O', str(history / name)], check=True)
+        subprocess.run(['gh', 'release', 'download', tag, '--repo', repository,
+                        '-p', asset, '-O', str(history / name)], check=True)
         sources.append(load_json(history / name))
     return sources
 
 
-def prepare_edition(package, full_zip, history, sources, key, out, product):
+def prepare_edition(package, full_zip, history, sources, key, out, product, *, minimum=0):
     base, edition = sources[0]['base'], sources[0]['edition']
     revision = len(sources)
     expected_key = base64.b64encode(key.public_key().public_bytes_raw()).decode('ascii')
@@ -44,7 +48,7 @@ def prepare_edition(package, full_zip, history, sources, key, out, product):
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         generated = Path(tmp)
         try:
-            envelope, _ = build(package, sources, revision, key, generated, product)
+            envelope, _ = build(package, sources, revision, key, generated, product, first_revision=minimum)
         except FullReleaseRequired as exc:
             print(f'{base}/{edition}: full package required ({exc})')
             return False
@@ -52,7 +56,7 @@ def prepare_edition(package, full_zip, history, sources, key, out, product):
         if any(route['size'] >= full_zip.stat().st_size for route in routes.values()):
             print(f'{base}/{edition}: use the smaller full package')
             return False
-        verify_assets(generated, history, base, revision, product, editions=(edition,))
+        verify_assets(generated, history, base, revision, product, editions=(edition,), first_revision=minimum)
         assets = out / 'assets'
         assets.mkdir(exist_ok=True)
         for archive in generated.glob('*.zip'):
@@ -68,42 +72,54 @@ def prepare_edition(package, full_zip, history, sources, key, out, product):
 def prepare(product, packages, out):
     if APP_VERSION != product or not re.fullmatch(VERSION, product):
         raise ValueError('Checkout and product version must match')
+    if repository_for(product) != PATCH_REPO:
+        raise ValueError('Legacy releases and their existing routes must remain unchanged')
     plan = Path('docs/releases') / f'v{product}.patch-sources.json'
     if not plan.is_file():
+        if product == TRANSITION:
+            raise ValueError('Missing 0.7.2 transition plan')
         return
+    configuration = json.loads(plan.read_text(encoding='utf-8'))
+    if product == TRANSITION:
+        validate_plan(configuration)
     # A fresh staging directory prevents a retried build from publishing a stale route.
     out.mkdir(parents=True, exist_ok=False)
-    key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(os.environ['VOXGO_PATCH_SIGNING_KEY'], validate=True))
-    for base, editions in json.loads(plan.read_text(encoding='utf-8')).items():
+    key = None
+    for base, editions in configuration.items():
         if not re.fullmatch(VERSION, base) or not isinstance(editions, dict):
             raise ValueError('Invalid base configuration')
         history = out / 'history' / base
-        restore(f'refs/tags/patch-base-v{base}', history)
         for edition, tags in editions.items():
             if edition not in EDITIONS or not isinstance(tags, list):
                 raise ValueError('Invalid edition configuration')
+            minimum = first_revision(product, base, tags)
+            if minimum is None or (repository_for(base) != PATCH_REPO and base not in HISTORY):
+                print(f'{base}/{edition}: no migrated downloader, use a full package')
+                continue
+            if key is None:
+                key = Ed25519PrivateKey.from_private_bytes(
+                    base64.b64decode(os.environ['VOXGO_PATCH_SIGNING_KEY'], validate=True))
+            if not history.exists():
+                restore(f'refs/tags/patch-base-v{base}', history)
             sources = load_history(history, base, edition, tags)
             package = packages / f'VoxGo-v{product}-{edition}'
-            prepare_edition(package, package.with_name(package.name + '.zip'), history, sources, key, out, product)
+            prepared = prepare_edition(package, package.with_name(package.name + '.zip'), history, sources,
+                                       key, out, product, minimum=minimum)
+            if not prepared and product == TRANSITION:
+                raise ValueError(f'Missing required transition route for {base}/{edition}')
+    if product == TRANSITION:
+        files = main_release_files(out)
+        if os.environ.get('GITHUB_OUTPUT'):
+            with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+                print('transition_files<<END_FILES', *files, 'END_FILES', sep='\n', file=output)
 
 
-def publish(product, out):
+def publish(product, out, checkout=Path('build/patch-publisher')):
     assets = out / 'assets'
     if not assets.is_dir():
         return
-    tag = 'v' + product
-    release = json.loads(subprocess.check_output(['gh', 'release', 'view', tag, '--json', 'assets,tagName']))
-    if release['tagName'] != tag:
-        raise ValueError('Unexpected release')
-    existing = {entry['name'] for entry in release['assets']}
     with tempfile.TemporaryDirectory() as tmp:
-        for asset in sorted(assets.iterdir()):
-            if asset.name not in existing:
-                subprocess.run(['gh', 'release', 'upload', tag, str(asset)], check=True)
-            downloaded = Path(tmp) / asset.name
-            subprocess.run(['gh', 'release', 'download', tag, '-p', asset.name, '-O', str(downloaded)], check=True)
-            if file_hash(downloaded) != file_hash(asset):
-                raise ValueError(f'Published asset differs: {asset.name}')
+        distribute('v' + product, assets, checkout, Path(tmp))
 
 
 if __name__ == '__main__':

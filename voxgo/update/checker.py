@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 
 
 DEFAULT_UPDATE_MANIFEST_URL = "https://voxgo.cn/update.json"
-UPDATE_CHECK_INTERVAL_SECONDS = 24 * 60 * 60
+UPDATE_CHECK_INTERVAL_SECONDS = 30 * 60
 UPDATE_CHANNELS = ("stable", "beta")
 
 
@@ -86,7 +86,7 @@ def should_check_for_update(settings: UpdateSettings, now: Optional[float] = Non
         last_check_at = float(getattr(settings, "last_check_at", 0) or 0)
     except Exception:
         last_check_at = 0
-    return now - last_check_at >= UPDATE_CHECK_INTERVAL_SECONDS
+    return not last_check_at or now < last_check_at or now - last_check_at >= UPDATE_CHECK_INTERVAL_SECONDS
 
 
 def compare_versions(left: str, right: str) -> int:
@@ -179,7 +179,7 @@ def check_for_update(
         return UpdateCheckResult("current", update=update, message="当前已是最新版本")
 
     ignored_version = str(getattr(settings, "ignored_version", "") or "").strip().lstrip("v")
-    if ignored_version and compare_versions(update.latest, ignored_version) == 0 and not update.mandatory:
+    if not manual and ignored_version and compare_versions(update.latest, ignored_version) == 0 and not update.mandatory:
         return UpdateCheckResult("ignored", update=update, message=f"已忽略 v{update.latest}")
 
     return UpdateCheckResult("available", update=update, message=f"发现新版本 {update.display_title()}")

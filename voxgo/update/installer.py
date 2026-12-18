@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from voxgo.package_info import read_package_type
 from voxgo.runtime.paths import packaged_root
 from voxgo.update.checker import UpdateInfo, gitcode_lite_url
+from voxgo.update.patch_sources import MAIN_REPO, patch_urls
 
 MAX_DOWNLOAD_BYTES = 8 * 1024**3
 MAX_EXTRACTED_BYTES = 16 * 1024**3
@@ -39,6 +40,10 @@ PRESERVE_PATHS = (
 
 class UpdateInstallError(RuntimeError):
     pass
+
+
+class UpdateStorageError(UpdateInstallError):
+    """Changing the download source cannot free local space."""
 
 
 @dataclass(frozen=True)
@@ -70,7 +75,7 @@ def detect_edition(app_dir=None):
     return 'lite'
 
 
-def _validate_download_url(url, redirected=False, *, gitcode_version=None):
+def _validate_download_url(url, redirected=False, *, gitcode_version=None, patch_digest=None, patch_origin=None):
     parsed = urlparse(url)
     if parsed.scheme != 'https' or parsed.username or parsed.password or parsed.port not in (None, 443):
         raise UpdateInstallError('Update downloads require trusted HTTPS URLs')
@@ -82,42 +87,70 @@ def _validate_download_url(url, redirected=False, *, gitcode_version=None):
                 and re.fullmatch(r'/[0-9]+/releases/[^/]+/' + re.escape(canonical.rsplit('/', 1)[1]), parsed.path)):
             return
         raise UpdateInstallError('Unexpected GitCode Lite download URL')
+    if patch_digest is not None:
+        if redirected and patch_origin:
+            if url == patch_origin:
+                return
+            origin = urlparse(patch_origin).hostname
+            if (origin == 'gitcode.com' and parsed.hostname == 'file-cdn.gitcode.com'
+                    and re.fullmatch(r'/[0-9]+/releases/[^/]+/' + re.escape(patch_digest) + r'\.zip', parsed.path)):
+                return
+            if origin == 'github.com' and parsed.hostname in ('release-assets.githubusercontent.com', 'objects.githubusercontent.com'):
+                return
+            raise UpdateInstallError('Unexpected patch redirect')
+        try:
+            if url in patch_urls(parsed.path.split('/')[-2], patch_digest):
+                return
+        except (ValueError, IndexError):
+            pass
+        raise UpdateInstallError('Unexpected patch download URL')
     if redirected and parsed.hostname in ('release-assets.githubusercontent.com', 'objects.githubusercontent.com'):
         return
     if (parsed.hostname != 'github.com' or
-            not parsed.path.startswith('/zxbb1190/VoxGo_game_voice_trans/releases/download/') or
+            not parsed.path.startswith(f'/{MAIN_REPO}/releases/download/') or
             not parsed.path.lower().endswith('.zip')):
         raise UpdateInstallError('Update package must come from the official GitHub release')
 
 
 class _TrustedRedirect(urllib.request.HTTPRedirectHandler):
-    def __init__(self, gitcode_version=None):
+    def __init__(self, gitcode_version=None, patch_digest=None, patch_origin=None):
         super().__init__()
         self.gitcode_version = gitcode_version
+        self.patch_digest = patch_digest
+        self.patch_origin = patch_origin
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _validate_download_url(newurl, redirected=True, gitcode_version=self.gitcode_version)
+        _validate_download_url(newurl, redirected=True, gitcode_version=self.gitcode_version,
+                               patch_digest=self.patch_digest, patch_origin=self.patch_origin)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def download_package(url, checksum, destination, progress=None, *, gitcode_version=None, cancel=None, max_bytes=MAX_DOWNLOAD_BYTES):
-    _validate_download_url(url, gitcode_version=gitcode_version)
+def download_package(url, checksum, destination, progress=None, *, gitcode_version=None, cancel=None,
+                     max_bytes=MAX_DOWNLOAD_BYTES, patch=False):
     if not re.fullmatch(r'[0-9a-fA-F]{64}', checksum or ''):
         raise UpdateInstallError('Update manifest is missing a valid SHA256 checksum')
+    if patch and gitcode_version is not None:
+        raise UpdateInstallError('Patch downloads do not use the full-package mirror')
+    patch_digest = checksum if patch else None
+    _validate_download_url(url, gitcode_version=gitcode_version, patch_digest=patch_digest)
     digest = hashlib.sha256()
     received = 0
-    opener = network.build_opener(_TrustedRedirect(gitcode_version))
+    patch_origin = url if patch else None
+    gitcode_patch = patch and urlparse(url).hostname == 'gitcode.com'
+    opener = network.build_opener(_TrustedRedirect(gitcode_version, patch_digest, patch_origin))
     request = urllib.request.Request(url, headers={'User-Agent': 'VoxGo-Updater'})
     try:
-        with opener.open(request, timeout=30) as response, open(destination, 'wb') as output:
-            _validate_download_url(response.geturl(), redirected=True, gitcode_version=gitcode_version)
+        with opener.open(request, timeout=8 if gitcode_patch else 30) as response, open(destination, 'wb') as output:
+            _validate_download_url(response.geturl(), redirected=True, gitcode_version=gitcode_version,
+                                   patch_digest=patch_digest, patch_origin=patch_origin)
             total = int(response.headers.get('Content-Length', 0))
             if total < 0 or total > max_bytes:
                 raise UpdateInstallError('Update package exceeds download limit')
             if total and shutil.disk_usage(Path(destination).parent).free < total + 256 * 1024**2:
-                raise UpdateInstallError('Not enough disk space for update download')
+                raise UpdateStorageError('Not enough disk space for update download')
             read = getattr(response, 'read1', response.read) if cancel is not None else response.read
             last_progress = 0
+            started = time.monotonic()
             while True:
                 if cancel is not None and cancel.is_set():
                     raise UpdateInstallError('Download cancelled')
@@ -127,6 +160,10 @@ def download_package(url, checksum, destination, progress=None, *, gitcode_versi
                 received += len(chunk)
                 if received > max_bytes:
                     raise UpdateInstallError('Update package exceeds download limit')
+                if gitcode_patch and received < max_bytes:
+                    elapsed = time.monotonic() - started
+                    if elapsed >= 15 and received < elapsed * 32 * 1024:
+                        raise UpdateInstallError('GitCode patch transfer stalled')
                 output.write(chunk)
                 digest.update(chunk)
                 if progress and (cancel is None or received == total or time.monotonic() - last_progress >= 0.1):
