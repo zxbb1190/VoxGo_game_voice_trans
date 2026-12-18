@@ -1,44 +1,38 @@
 {
-  "latest": "0.7.1",
+  "latest": "0.7.2",
   "channel": "stable",
-  "title": "VoxGo v0.7.1",
+  "title": "VoxGo v0.7.2",
   "notes": [
-    "In Fast mode, English speech is split at pauses and stable portions can be sent for translation while the speaker continues. Recognition of short callouts has also improved.",
-    "Supported online models now preview partial translations and complete them in place. Pending lines no longer push the latest translation out of a small overlay.",
-    "When the network slows down, recent speech takes priority and older lines may be skipped. Selected online models can translate two lines in parallel in Translation settings.",
-    "Pausing or switching between offline and online translation now isolates old audio and subtitles from the new session. The interface stays responsive when switching audio devices.",
-    "Mobile subtitles start off. Enable them in the overlay and scan the single-use QR code within two minutes to pair your phone. Use this feature only on a trusted local network.",
-    "Default logs no longer include transcripts or translations. VoxGo requests that supported models disable thinking to reduce delays."
+    "When automatic updates are enabled, VoxGo checks at startup and about every 30 minutes. Once a patch is ready, you can update now or later.",
+    "Check for updates and install them in Settings → About. Manual checks can join a running check. Settings and cached models are preserved.",
+    "The new downloader tries GitCode first for subsequent patches and falls back to GitHub. Clients on 0.7.0 and 0.7.1 still use their original GitHub source for this upgrade.",
+    "The first-run wizard and API settings now link to the relevant sections of the online guide."
   ],
-  "release_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/tag/v0.7.1",
-  "download_lite_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.1/VoxGo-v0.7.1-lite.zip",
-  "download_full_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.1/VoxGo-v0.7.1-full.zip",
-  "download_full_cuda_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.1/VoxGo-v0.7.1-full-cuda.zip",
-  "cuda_runtime_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.1/VoxGo-v0.7.1-cuda-runtime.zip",
-  "sha256_lite": "a2b7e5256400a4b5d5431fdedbe4f3be30e4ec12d6fb58549eed2a50445d3dfa",
-  "sha256_full": "d5a880d4355c38e9400b31234faf12a4085d8ab35a71a91699db3c159fd3671a",
-  "sha256_full_cuda": "203793e464b1a95211b475c366d12f78d574abd3b1fc6fe877138433244832b4",
-  "sha256_cuda_runtime": "2c0bd80efbc5da4f0213175383d0589d4d5df2d8f069206249b25083c3fcccef",
+  "release_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/tag/v0.7.2",
+  "download_lite_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.2/VoxGo-v0.7.2-lite.zip",
+  "download_full_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.2/VoxGo-v0.7.2-full.zip",
+  "download_full_cuda_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.2/VoxGo-v0.7.2-full-cuda.zip",
+  "cuda_runtime_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.2/VoxGo-v0.7.2-cuda-runtime.zip",
+  "sha256_lite": "a743cc81e2d9938c273da3431835ec9023dca2c40da909d8f4d473b690e9ff1d",
+  "sha256_full": "4bed57899584b6f5a6fc0cc99bb7bd6b6cb6c681285dc85a7d800fa7ead7fef7",
+  "sha256_full_cuda": "b7059f6ddbb8c9129e2003332f516fbc98a115e40bc786e77569659d1b9206a7",
+  "sha256_cuda_runtime": "0f80ac2e58c16c18e8dd6fb1f3bcb95e4eb9a7be42c39483196877adc67dc6db",
   "mandatory": false,
   "notes_en": [
-    "In Fast mode, English speech is split at pauses and stable portions can be sent for translation while the speaker continues. Recognition of short callouts has also improved.",
-    "Supported online models now preview partial translations and complete them in place. Pending lines no longer push the latest translation out of a small overlay.",
-    "When the network slows down, recent speech takes priority and older lines may be skipped. Selected online models can translate two lines in parallel in Translation settings.",
-    "Pausing or switching between offline and online translation now isolates old audio and subtitles from the new session. The interface stays responsive when switching audio devices.",
-    "Mobile subtitles start off. Enable them in the overlay and scan the single-use QR code within two minutes to pair your phone. Use this feature only on a trusted local network.",
-    "Default logs no longer include transcripts or translations. VoxGo requests that supported models disable thinking to reduce delays."
+    "When automatic updates are enabled, VoxGo checks at startup and about every 30 minutes. Once a patch is ready, you can update now or later.",
+    "Check for updates and install them in Settings → About. Manual checks can join a running check. Settings and cached models are preserved.",
+    "The new downloader tries GitCode first for subsequent patches and falls back to GitHub. Clients on 0.7.0 and 0.7.1 still use their original GitHub source for this upgrade.",
+    "The first-run wizard and API settings now link to the relevant sections of the online guide."
   ],
   "notes_zh": [
-    "英语快速模式下，连续说话时会根据停顿调整分句，并尽早送译已识别稳定的部分。改进了短句报点的识别。",
-    "使用支持流式字幕的在线模型时，浮窗会先显示部分译文，再在原位补全。修复了小浮窗中译文被等待提示挤出画面的问题。",
-    "网络变慢时优先处理近期语音，较早的字幕可能跳过。部分在线模型支持在翻译设置中开启两句并行。",
-    "暂停翻译或切换离线与在线模式后，旧语音和字幕不会继续进入新会话。切换音频设备时界面响应更及时。",
-    "手机字幕默认关闭。请在浮窗开启后用手机扫码配对，二维码两分钟内有效且只能使用一次。请仅在可信局域网内使用。",
-    "默认日志不再记录识别原文和译文。兼容的模型会自动请求关闭思考，以减少等待。"
+    "开启自动更新后，VoxGo 启动时检查更新，运行中约每 30 分钟再检查一次。补丁准备好后可选择「立即更新」或「稍后更新」。",
+    "在「设置 → 关于」中可手动检查并立即更新。检查期间再次点击会复用当前检查，更新时保留设置和模型缓存。",
+    "新下载器优先从 GitCode 获取后续增量补丁，下载失败时自动改用 GitHub。0.7.0 和 0.7.1 客户端本次升级仍通过原 GitHub 地址获取补丁。",
+    "首次启动向导和 API 配置增加官网使用教程入口。"
   ],
   "gitcode_lite": {
-    "version": "0.7.1",
-    "url": "https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.7.1/VoxGo-v0.7.1-lite.zip",
-    "sha256": "a2b7e5256400a4b5d5431fdedbe4f3be30e4ec12d6fb58549eed2a50445d3dfa"
+    "version": "0.7.2",
+    "url": "https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.7.2/VoxGo-v0.7.2-lite.zip",
+    "sha256": "a743cc81e2d9938c273da3431835ec9023dca2c40da909d8f4d473b690e9ff1d"
   }
 }
