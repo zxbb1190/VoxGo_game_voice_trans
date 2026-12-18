@@ -18,6 +18,17 @@ from voxgo.update.patches import MAX_PAYLOAD, file_hash
 
 REPO_PATH = '/repos/' + GITCODE_PATCH_REPO
 RELEASE_API = API_ROOT + REPO_PATH + '/releases'
+PATCH_RELEASE_NOTES = """**下载 VoxGo 完整安装包**　[前往官网](https://voxgo.cn/#download) · [前往 GitHub 主仓库下载最新版](https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/latest)
+
+本页仅供 VoxGo 客户端自动更新使用。**请勿手动下载或解压下方的补丁文件。**
+
+已安装 VoxGo？打开 **设置 → 关于 → 检查更新**，按提示操作即可。
+
+---
+
+**Download VoxGo** from the [official website](https://voxgo.cn/en/#download) or the [main GitHub repository](https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/latest).
+
+The files below are for automatic updates only. Do not install them manually. In VoxGo, open **Settings → About → Check for updates**."""
 
 
 def ensure_repository(token):
@@ -93,7 +104,7 @@ def publish(tag, assets, token):
             raise
         release = api('', token, method='POST', payload={
             'tag_name': tag, 'name': 'VoxGo ' + tag,
-            'body': '客户端自动下载的增量补丁，无需手动安装。完整安装包请访问 https://voxgo.cn/',
+            'body': PATCH_RELEASE_NOTES,
             'target_commitish': _public_head(), 'release_status': 'latest',
         })
     if release.get('tag_name') != tag:

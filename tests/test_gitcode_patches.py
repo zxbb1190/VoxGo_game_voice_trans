@@ -110,6 +110,25 @@ class PatchMirrorTests(unittest.TestCase):
             self.assertIn('VoxGo-patches/releases', mirror.RELEASE_API)
             verify.assert_called_once_with(self.primary, self.path)
 
+    def test_product_and_revision_releases_direct_users_to_the_full_app(self):
+        for tag in ('v0.7.3', self.tag):
+            with self.subTest(tag=tag), patch.object(mirror, 'ensure_repository'), \
+                    patch.object(mirror, '_public_head', return_value='a' * 40), \
+                    patch.object(mirror, 'ensure_attachment'), patch.object(mirror, '_verify_download'), \
+                    patch.object(mirror, '_api_json', side_effect=[
+                        mirror.PublishError('HTTP 404'), {'tag_name': tag, 'assets': []}
+                    ]) as api:
+                mirror.publish(tag, self.root, 'token')
+                create = api.call_args.kwargs
+                self.assertEqual(create['method'], 'POST')
+                self.assertEqual(create['payload']['tag_name'], tag)
+                body = create['payload']['body']
+                self.assertIn('https://voxgo.cn/#download', body)
+                self.assertIn('https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/latest', body)
+                self.assertIn('请勿手动下载或解压', body)
+                self.assertIn('设置 → 关于 → 检查更新', body)
+                self.assertIn('Settings → About → Check for updates', body)
+
     def test_new_product_upload_and_readback(self):
         tag = 'v0.7.3'
         release = {'tag_name': tag, 'assets': []}
