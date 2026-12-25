@@ -7,7 +7,7 @@ Keep original paths and bytes: reports, provenance, hashes and external links ma
 Store routine CI logs and coverage in Actions artifacts (14-day retention), not new evidence snapshots.
 Add a historical batch only for an explicit release or acceptance record; exclude keys and user configuration.
 
-Tracked batches: **40**; files: **1,259**; bytes: **38,439,124**.
+Tracked batches: **41**; files: **1,260**; bytes: **38,443,768**.
 
 Regenerate with `python scripts/index_test_evidence.py --write`; verify with `--check`.
 Sizes and tree hashes cover Git blob bytes and sorted relative paths, independent of checkout line endings.
@@ -55,3 +55,4 @@ Stage new evidence files before regenerating; the index intentionally ignores un
 | [v0.7.0-release-2026-12-10](v0.7.0-release-2026-12-10/) | 1 | 2,339 | `6ca527f2d8bede7d0069c30cc66a8b993b7d597db23f62055249f7fdcc3b8272` |
 | [v0.7.1-release-2026-12-17](v0.7.1-release-2026-12-17/) | 1 | 4,379 | `84631c79dad45ba3f6043e472cb01deb06e0af3a6a5d9c0b5ffc985221d39902` |
 | [v0.7.2-release-2026-12-18](v0.7.2-release-2026-12-18/) | 1 | 5,876 | `d0639c263a7de7e2baa3299a8a73b2b802dde7699003ad15a36f45cc2c8b5631` |
+| [v0.7.3-release-2026-12-25](v0.7.3-release-2026-12-25/) | 1 | 4,644 | `928541423816163660d28666958a053284d669cc4f9fd70c83564ff9ec3c089e` |
