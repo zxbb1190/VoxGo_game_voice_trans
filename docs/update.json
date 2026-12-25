@@ -1,38 +1,41 @@
 {
-  "latest": "0.7.2",
+  "latest": "0.7.3",
   "channel": "stable",
-  "title": "VoxGo v0.7.2",
+  "title": "VoxGo v0.7.3",
   "notes": [
-    "When automatic updates are enabled, VoxGo checks at startup and about every 30 minutes. Once a patch is ready, you can update now or later.",
-    "Check for updates and install them in Settings → About. Manual checks can join a running check. Settings and cached models are preserved.",
-    "The new downloader tries GitCode first for subsequent patches and falls back to GitHub. Clients on 0.7.0 and 0.7.1 still use their original GitHub source for this upgrade.",
-    "The first-run wizard and API settings now link to the relevant sections of the online guide."
+    "Offline English-to-Simplified-Chinese translation now supports game scenes. In Settings → Translation, choose MOBA, Shooter, or a specific game. Leave General selected for everyday conversations.",
+    "Callouts and tactics are translated for the selected game. For example, “I'm rotating mid.” becomes “我转去中路” in League of Legends, and “No footsteps B” becomes “B点没脚步声” in VALORANT.",
+    "Improved recognition of short callouts. When teammates speak continuously, VoxGo uses pauses to split speech and tries to reconnect phrases cut in two. Use Fast mode on CPU with the English-only fast path turned off.",
+    "Fresh installs use a smaller multilingual Base model in Fast mode on CPU. Upgrades reuse your existing Base model when available. Switching scenes requires no extra model downloads.",
+    "The general INT8 Base model can update independently of the app. Automatic checks are on by default. You can turn off idle downloads separately in Settings → Advanced → Speech model updates. If an update fails, the previous model remains available."
   ],
-  "release_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/tag/v0.7.2",
-  "download_lite_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.2/VoxGo-v0.7.2-lite.zip",
-  "download_full_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.2/VoxGo-v0.7.2-full.zip",
-  "download_full_cuda_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.2/VoxGo-v0.7.2-full-cuda.zip",
-  "cuda_runtime_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.2/VoxGo-v0.7.2-cuda-runtime.zip",
-  "sha256_lite": "a743cc81e2d9938c273da3431835ec9023dca2c40da909d8f4d473b690e9ff1d",
-  "sha256_full": "4bed57899584b6f5a6fc0cc99bb7bd6b6cb6c681285dc85a7d800fa7ead7fef7",
-  "sha256_full_cuda": "b7059f6ddbb8c9129e2003332f516fbc98a115e40bc786e77569659d1b9206a7",
-  "sha256_cuda_runtime": "0f80ac2e58c16c18e8dd6fb1f3bcb95e4eb9a7be42c39483196877adc67dc6db",
+  "release_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/tag/v0.7.3",
+  "download_lite_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.3/VoxGo-v0.7.3-lite.zip",
+  "download_full_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.3/VoxGo-v0.7.3-full.zip",
+  "download_full_cuda_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.3/VoxGo-v0.7.3-full-cuda.zip",
+  "cuda_runtime_url": "https://github.com/zxbb1190/VoxGo_game_voice_trans/releases/download/v0.7.3/VoxGo-v0.7.3-cuda-runtime.zip",
+  "sha256_lite": "ab568ef5f4749f3c0ef03dfc9753bd6a05d79365510789062bfba3ea065261e2",
+  "sha256_full": "b92b757ff1502411ea0ad78f3fb9b550e553daff856f32d152f5bb8ce85b2fd9",
+  "sha256_full_cuda": "140342dd48ce756427a5ae447e7638e05f1c8124eb269422ca01b45e7c87ec2c",
+  "sha256_cuda_runtime": "f0ca85462809fdd58609ec5d0bbbde2e69f31ea51ab0a8beb42d27dc59dc90c1",
   "mandatory": false,
   "notes_en": [
-    "When automatic updates are enabled, VoxGo checks at startup and about every 30 minutes. Once a patch is ready, you can update now or later.",
-    "Check for updates and install them in Settings → About. Manual checks can join a running check. Settings and cached models are preserved.",
-    "The new downloader tries GitCode first for subsequent patches and falls back to GitHub. Clients on 0.7.0 and 0.7.1 still use their original GitHub source for this upgrade.",
-    "The first-run wizard and API settings now link to the relevant sections of the online guide."
+    "Offline English-to-Simplified-Chinese translation now supports game scenes. In Settings → Translation, choose MOBA, Shooter, or a specific game. Leave General selected for everyday conversations.",
+    "Callouts and tactics are translated for the selected game. For example, “I'm rotating mid.” becomes “我转去中路” in League of Legends, and “No footsteps B” becomes “B点没脚步声” in VALORANT.",
+    "Improved recognition of short callouts. When teammates speak continuously, VoxGo uses pauses to split speech and tries to reconnect phrases cut in two. Use Fast mode on CPU with the English-only fast path turned off.",
+    "Fresh installs use a smaller multilingual Base model in Fast mode on CPU. Upgrades reuse your existing Base model when available. Switching scenes requires no extra model downloads.",
+    "The general INT8 Base model can update independently of the app. Automatic checks are on by default. You can turn off idle downloads separately in Settings → Advanced → Speech model updates. If an update fails, the previous model remains available."
   ],
   "notes_zh": [
-    "开启自动更新后，VoxGo 启动时检查更新，运行中约每 30 分钟再检查一次。补丁准备好后可选择「立即更新」或「稍后更新」。",
-    "在「设置 → 关于」中可手动检查并立即更新。检查期间再次点击会复用当前检查，更新时保留设置和模型缓存。",
-    "新下载器优先从 GitCode 获取后续增量补丁，下载失败时自动改用 GitHub。0.7.0 和 0.7.1 客户端本次升级仍通过原 GitHub 地址获取补丁。",
-    "首次启动向导和 API 配置增加官网使用教程入口。"
+    "本地离线英译中新增「游戏场景」。在「设置 → 翻译」中可选 MOBA、射击或具体游戏。日常聊天保持默认的「通用」即可。",
+    "根据所选游戏翻译报点和战术短语。例如，在《英雄联盟》中，“I'm rotating mid.” 译为“我转去中路”。在《无畏契约》中，“No footsteps B” 译为“B点没脚步声”。",
+    "优化游戏里的短报点识别。队友连续说话时，VoxGo 会根据停顿调整分句，尝试接回被拆开的半句话。使用 CPU 快速模式并关闭「纯英文环境」即可体验。",
+    "新装时，CPU 快速模式使用体积更小的多语 Base 模型。升级时优先复用本地已有的 Base，切换游戏场景无需另下模型。",
+    "通用 INT8 Base 支持独立更新，默认自动检查。可在「设置 → 高级 → 识别模型更新」中单独关闭空闲时自动下载。更新失败时仍可使用原模型。"
   ],
   "gitcode_lite": {
-    "version": "0.7.2",
-    "url": "https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.7.2/VoxGo-v0.7.2-lite.zip",
-    "sha256": "a743cc81e2d9938c273da3431835ec9023dca2c40da909d8f4d473b690e9ff1d"
+    "version": "0.7.3",
+    "url": "https://gitcode.com/zxbb1190/VoxGo/releases/download/v0.7.3/VoxGo-v0.7.3-lite.zip",
+    "sha256": "ab568ef5f4749f3c0ef03dfc9753bd6a05d79365510789062bfba3ea065261e2"
   }
 }
