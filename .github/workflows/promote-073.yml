@@ -1,0 +1,103 @@
+name: Promote verified VoxGo 0.7.3
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_run:
+        description: "Approved preflight run"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: promote-voxgo-073
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.repository == 'zxbb1190/VoxGo_game_voice_trans' && inputs.confirm_run == '51750431112'
+    environment: voxgo-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d41ab38c66ab50819ce1253407c1bc1ea83910de
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: preflight-assets-0.7.3
+          path: accepted
+          run-id: 51750431112
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: preflight-portable-0.7.3
+          path: portable
+          run-id: 51750431112
+          github-token: ${{ github.token }}
+      - name: Verify original files, validate draft digests and publish
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+          sha = 'd41ab38c66ab50819ce1253407c1bc1ea83910de'
+          expected = {'VoxGo-v0.7.3-cuda-runtime.zip': 'f0ca85462809fdd58609ec5d0bbbde2e69f31ea51ab0a8beb42d27dc59dc90c1', 'VoxGo-v0.7.3-full.zip': 'b92b757ff1502411ea0ad78f3fb9b550e553daff856f32d152f5bb8ce85b2fd9', 'VoxGo-v0.7.3-full-cuda.zip': '140342dd48ce756427a5ae447e7638e05f1c8124eb269422ca01b45e7c87ec2c', 'VoxGo-v0.7.3-lite.zip': 'ab568ef5f4749f3c0ef03dfc9753bd6a05d79365510789062bfba3ea065261e2', '48678a5890844ca6cf05092fae1f45534d9a9013273ba4411363f886b1340f20.zip': '48678a5890844ca6cf05092fae1f45534d9a9013273ba4411363f886b1340f20', 'a3195bdc9608ea39176e8a9b08205f8d53b7db8ff1be198245ce68665ca359cb.zip': 'a3195bdc9608ea39176e8a9b08205f8d53b7db8ff1be198245ce68665ca359cb', 'e378bbb6d1fa3a60d319f00d8febc4ece0bc547e22cc56c56aed409cc865223a.zip': 'e378bbb6d1fa3a60d319f00d8febc4ece0bc547e22cc56c56aed409cc865223a'}
+          repo = os.environ['GITHUB_REPOSITORY']
+          def gh(*args):
+              return subprocess.check_output(['gh', *args, '--repo', repo], text=True).strip()
+          def api(path, *args):
+              return json.loads(subprocess.check_output(['gh', 'api', 'repos/' + repo + '/' + path, *args]))
+          def check(value, message):
+              if not value:
+                  raise SystemExit(message)
+          source = api('actions/runs/51750431112')
+          check(source['head_sha'] == sha and source['conclusion'] == 'success', 'Untrusted preflight run')
+          check(api('releases/latest')['tag_name'] in ('v0.7.2','v0.7.3'), 'Unexpected stable version')
+          check(api('git/ref/tags/patch-base-v0.7.3')['object']['sha'] == 'bb72d75ef9dbeafeae7febdd63775411125a5ac8', 'Unexpected archived inputs')
+          notes = Path('accepted/release-notes.md')
+          check(hashlib.sha256(notes.read_bytes()).hexdigest() == '9e072cf939e827dd9d32ea0236fcc964bb40a7785bac6b2992458093655bd430', 'Unexpected release notes')
+          paths = []
+          for name, digest in expected.items():
+              f = Path('portable' if name.startswith('VoxGo-') else 'accepted/build/product-routes/assets') / name
+              check(f.is_file() and not f.is_symlink(), 'Invalid candidate file')
+              h = hashlib.sha256()
+              with f.open('rb') as stream:
+                  for piece in iter(lambda:stream.read(1024*1024), b''):
+                      h.update(piece)
+              check(h.hexdigest() == digest, 'Digest mismatch for ' + name)
+              paths.append(str(f))
+              print(name, digest, flush=True)
+          def current():
+              return next((r for r in api('releases?per_page=20') if r['tag_name'] == 'v0.7.3'), None)
+          r = current()
+          if not r:
+              print(gh('release','create','v0.7.3','--target',sha,'--title','VoxGo 0.7.3',
+                       '--draft','--notes-file',str(notes),*paths))
+              r = current()
+          check(r and r['target_commitish'] == sha and not r['prerelease'], 'Unexpected release identity')
+          def verify(release):
+              items = release['assets']
+              check(len(items) == len(expected) and {a['name'] for a in items} == set(expected), 'Unexpected attachments')
+              for a in items:
+                  check(a['state'] == 'uploaded' and a['digest'] == 'sha256:' + expected[a['name']], 'Upload mismatch')
+              check(release['body'].replace('\r\n','\n').strip() == notes.read_text().strip(), 'Notes mismatch')
+          verify(r)
+          if r['draft']:
+              api('releases/' + str(r['id']), '-X','PATCH','-F','draft=false','-f','make_latest=true')
+          published = api('releases/tags/v0.7.3')
+          verify(published)
+          check(not published['draft'] and api('git/ref/tags/v0.7.3')['object']['sha'] == sha, 'Release tag mismatch')
+          check(api('releases/latest')['tag_name'] == 'v0.7.3', 'Release did not become latest')
+          print(published['html_url'])
+      - name: Mirror identical Lite to GitCode and verify public download
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          set -euo pipefail
+          head=$(git ls-remote https://gitcode.com/zxbb1190/VoxGo.git HEAD | awk '{print $1}')
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+          python3 scripts/publish_gitcode_release.py --tag v0.7.3 --zip portable/VoxGo-v0.7.3-lite.zip --notes-file accepted/release-notes.md --sha256 ab568ef5f4749f3c0ef03dfc9753bd6a05d79365510789062bfba3ea065261e2 --target-commitish "$head"
