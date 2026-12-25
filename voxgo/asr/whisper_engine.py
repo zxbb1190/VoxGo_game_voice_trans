@@ -230,6 +230,10 @@ class WhisperConfig:
     max_gain_db: float = 12.0
     min_gain_rms_dbfs: float = -50.0
     experimental_english_fast: bool = False
+    # Resolved on the speech snapshot, never read directly from user settings.
+    game_scene: str = "general"
+    check_asr_updates: bool = True
+    download_asr_updates: bool = True
 
 
 @dataclass
@@ -269,7 +273,7 @@ class SpeechRecognizer:
         device_fallback_callback: Optional[Callable[[str, str], None]] = None,
         inference_device_callback: Optional[Callable[[str], None]] = None,
         english_fast_path_used: Optional[Callable[[], None]] = None,
-        *, transcription_adapter=None,
+        *, transcription_adapter=None, model_ready_callback=None,
     ):
         self.config = config or WhisperConfig()
         if self.config.vad_parameters is None:
@@ -294,6 +298,11 @@ class SpeechRecognizer:
         self._model_dir = Path(self.config.model_dir)
         if not self._model_dir.is_absolute():
             self._model_dir = PROJECT_ROOT / self._model_dir
+        self.model_updates = None
+        self._managed = None
+        if model_ready_callback is not None:
+            from voxgo.asr.model_updates import BaseUpdates
+            self.model_updates = BaseUpdates(self._model_dir, model_ready_callback)
         logger.info(f"Whisper 模型目录: {self._model_dir}")
 
     def request_config(self, config):
@@ -307,6 +316,13 @@ class SpeechRecognizer:
         return (config.active_model_size or config.model_size, config.device, config.compute_type,
                 None if self._runtime_device == "cuda" else normalize_cpu_threads(config.cpu_threads),
                 config.num_workers)
+
+    def _configure_updates(self):
+        cpu_base = (self._effective_model_size() == "base" and self.config.device == "cpu"
+                    and self.config.compute_type == "int8")
+        if self.model_updates:
+            self.model_updates.configure(self.config, cpu_base)
+        return cpu_base
 
     def _apply_pending_config(self, config_override=None):
         # Called by the speech worker between inferences, never by GUI settings.
@@ -323,14 +339,72 @@ class SpeechRecognizer:
         if reload_model:
             self.cleanup()
         self.config = pending
+        if self.model_updates:
+            self._configure_updates()
         return True
 
     def prepare_pending_config(self):
         """Apply and prepare on the existing speech worker, without input audio."""
-        if not self._apply_pending_config():
+        changed = self._apply_pending_config()
+        if self.model_updates and self.model_updates.reload.is_set():
+            self.model_updates.reload.clear()
+            self.cleanup()
+        elif not changed:
             return False
         self.initialize()
         return True
+
+    def _find_legacy_base(self):
+        """Look for both historical Lite layouts before contacting the catalog."""
+        updates = self.model_updates
+        repo = self._model_repo_id()
+        if not repo:
+            return
+        old = self._modelscope_model_dir(repo)
+        if not self._use_local_huggingface_snapshot(repo, "Hugging Face"):
+            self._model_path = str(old) if self._snapshot_has_required_model_files(old) else None
+            if self._model_path:
+                logger.info("Reusing local ModelScope Base: {}", self._model_path)
+        updates.legacy = self._model_path is not None
+        updates.inventory_known = True
+        self._configure_updates()
+
+    def _base_candidates(self):
+        updates = self.model_updates
+        found = False
+        for candidate in updates.candidates("general"):
+            found = True
+            yield candidate
+        if not found and not updates.in_fallback("general"):
+            def progress(source, done, total):
+                self._emit_download_progress("downloading", "VoxGo Base", source, done, total, done * 100 / total)
+            updates.request("general", initial=True, progress=progress)
+            yield from updates.candidates("general")
+
+    def _load_managed(self):
+        if self._model_path:
+            return False  # Existing Lite or Full Base takes precedence over managed downloads.
+        updates = self.model_updates
+        for candidate in self._base_candidates():
+            try:
+                self._model = WhisperModel(str(candidate.path), device="cpu", compute_type="int8",
+                                           local_files_only=True, **self._model_runtime_options("cpu"))
+                if getattr(getattr(self._model, "model", None), "is_multilingual", None) is False:
+                    raise ValueError("Expected multilingual Base")
+            except Exception as exc:
+                self._model = None
+                logger.warning("Base {} load failed ({})", candidate.version, type(exc).__name__)
+                updates.reject(candidate)
+                continue
+            self._managed = candidate
+            self._runtime_device, self._runtime_compute_type = "cpu", "int8"
+            self._loaded_model_size = "base"
+            self._initialized = True
+            updates.activated(candidate)
+            updates.request("general")
+            logger.info("Base {} loaded on CPU from {}", candidate.version, candidate.path)
+            return True
+        return False
 
     def initialize(self):
         """初始化 Whisper 模型"""
@@ -350,7 +424,11 @@ class SpeechRecognizer:
             self.cleanup()
 
         self._model_dir.mkdir(parents=True, exist_ok=True)
-        self._ensure_model_downloaded()
+        managed = self.model_updates is not None and self._configure_updates()
+        if managed:
+            self._find_legacy_base()
+        else:
+            self._ensure_model_downloaded()
         progress_repo = self._model_repo_id() or effective_model
         progress_source = describe_model_download_source(
             self._effective_download_source(), self._effective_download_endpoint())
@@ -359,6 +437,15 @@ class SpeechRecognizer:
         self._runtime_device = ""
         self._runtime_compute_type = ""
         last_error = None
+        if managed:
+            if self._load_managed():
+                self._emit_download_progress("ready", progress_repo, progress_source)
+                return
+            if not self._model_path:
+                message = ("未找到可用的本地通用 Base INT8 模型" if self.config.local_files_only
+                           else "通用 Base INT8 模型下载、校验或加载失败，请检查下载源后重试")
+                self._emit_download_progress("error", "VoxGo Base", progress_source, message=message)
+                raise RuntimeError(message)
         for device, compute_type in self._model_load_candidates():
             runtime_options = self._model_runtime_options(device)
             max_attempts = 2 if device == "cpu" else 1
@@ -537,9 +624,9 @@ class SpeechRecognizer:
                 )
                 logger.info("已使用本地 Whisper 模型缓存: {}", cached_path)
                 return True
-            logger.warning("本地 Whisper 模型缓存不完整，将重新下载: {}", cached_path)
+            logger.warning("本地 Whisper 模型缓存不完整: {}", cached_path)
         except Exception as cache_error:
-            logger.info("未找到完整本地 Whisper 模型缓存，将在线下载: {}", cache_error)
+            logger.info("未找到完整本地 Whisper 模型缓存: {}", cache_error)
         return False
 
     def _download_model_from_huggingface(self, repo_id: str, endpoint: str, source: str):
@@ -961,10 +1048,12 @@ class SpeechRecognizer:
         sample_rate: int = 44100,
         language_override: str = None,
         config_override=None,
-        *, closed_short=False, incremental=False,
+        *, closed_short=False, incremental=False, game_pad=False,
     ) -> TranscriptionResult:
         """将音频字节转录为文字，并返回 Whisper 检测到的语言。"""
         self._apply_pending_config(config_override)
+        if self.model_updates:
+            self.model_updates.last_speech = time.monotonic()
         if not self._initialized:
             self.initialize()
 
@@ -978,6 +1067,8 @@ class SpeechRecognizer:
         if incremental and closed_short and .90 <= len(audio_array) / 16000 <= 1.5:
             audio_array = np.pad(audio_array, (3840, 0))
         audio_array = self._normalize_for_transcription(audio_array)
+        if game_pad and not closed_short and incremental and len(audio_array) <= 26400:
+            audio_array = np.pad(audio_array, (3840, 1920))
 
         # 转录
         configured_language = self.config.language if language_override is None else language_override
@@ -991,7 +1082,19 @@ class SpeechRecognizer:
             options = {"closed_short": True} if closed_short else {}
             if incremental:
                 options["incremental"] = True
-            result = self._transcribe_audio_array(audio_array, language, initial_prompt, **options)
+            # At most two managed releases and the bundled Base.
+            for _ in range(3):
+                try:
+                    result = self._transcribe_audio_array(audio_array, language, initial_prompt, **options)
+                    break
+                except Exception:
+                    if self._managed is None:
+                        raise
+                    self.model_updates.reject(self._managed)
+                    self.cleanup()
+                    self.initialize()
+            else:
+                raise RuntimeError("No usable speech model after rollback")
         except Exception as e:
             if self.runtime_device == "cuda" and self._is_cuda_transcription_runtime_error(e):
                 logger.warning("CUDA transcription failed; falling back to CPU for this session: {}", e)
@@ -1023,6 +1126,9 @@ class SpeechRecognizer:
         *, closed_short=False, incremental=False,
     ) -> TranscriptionResult:
         start_time = time.time()
+        game = incremental and getattr(self.config, "game_scene", "general") != "general"
+        if game:
+            language, initial_prompt = "en", None
         model = self._model
         if self._transcription_adapter is not None:
             model = self._transcription_adapter(model, self.config, self._runtime_device)
@@ -1042,6 +1148,8 @@ class SpeechRecognizer:
             decode_options["max_new_tokens"] = 96
             if closed_short and language == "en" and len(audio_array) < .90 * 16000:
                 decode_options["without_timestamps"] = True
+        if game:
+            decode_options.update(without_timestamps=True, max_new_tokens=40 if len(audio_array) <= 25600 else 72)
         segments, info = model.transcribe(
             audio_array,
             language=language,
@@ -1211,6 +1319,7 @@ class SpeechRecognizer:
 
     def cleanup(self):
         """清理资源"""
+        self._managed = None
         self._model = None
         self._model_path = None
         self._loaded_model_size = ""

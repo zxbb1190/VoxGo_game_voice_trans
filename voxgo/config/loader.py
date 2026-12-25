@@ -262,6 +262,9 @@ def migrate_runtime_defaults(config: AppConfig, preserve_existing_audio_tuning: 
     config.app.language = normalize_ui_language(getattr(config.app, "language", UI_LANGUAGE_ZH))
     if not getattr(config, "update", None):
         config.update = UpdateSettings()
+    from voxgo.game.profiles import normalize
+    config.whisper.game_scene = "general"
+    config.translation.game_scene = normalize(getattr(config.translation, "game_scene", "general"))
     config.translation.incremental_subtitles = getattr(config.translation, "incremental_subtitles", True) is True
     if getattr(config.translation, "subtitle_prompt", None) not in ("v1", "v2", "v3"):
         config.translation.subtitle_prompt = "v1"
@@ -588,6 +591,8 @@ def serialize_user_settings(config: AppConfig) -> dict:
                 getattr(config.whisper, "model_download_source", "modelscope"),
                 getattr(config.whisper, "model_download_endpoint", ""),
             ),
+            "check_asr_updates": getattr(config.whisper, "check_asr_updates", True) is True,
+            "download_asr_updates": getattr(config.whisper, "download_asr_updates", True) is True,
             "model_download_endpoint": normalize_model_download_endpoint(
                 getattr(config.whisper, "model_download_endpoint", "")
             ),
@@ -598,6 +603,7 @@ def serialize_user_settings(config: AppConfig) -> dict:
             "proxy_mode": config.translation.proxy_mode,
             "proxy_host": config.translation.proxy_host,
             "proxy_port": config.translation.proxy_port,
+            "game_scene": getattr(config.translation, "game_scene", "general"),
             "local_model": getattr(config.translation, "local_model", "opus-mt-en-zh"),
             "local_download_source": getattr(config.translation, "local_download_source", "modelscope"),
             "model": config.translation.model,

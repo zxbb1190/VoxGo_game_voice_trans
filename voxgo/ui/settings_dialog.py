@@ -23,6 +23,7 @@ from PyQt5.QtWidgets import (
 )
 
 from voxgo.ui.proxy_settings import ProxyPanel
+from voxgo.ui.asr_updates import UpdatePanel
 from voxgo.ui import settings_shell
 from voxgo.ui.theme import AudioDeviceCombo, Segments
 from voxgo.ui.line_icons import line_icon
@@ -346,6 +347,25 @@ class SettingsDialog(QDialog):
         translation_form.addRow(self.parallel_subtitles)
         self.local_model_panel = LocalModelPanel(self.translation_config, self._ui_language, self)
         translation_form.addRow(self.local_model_panel)
+        self.game_scene_combo = QComboBox()
+        self.game_scene_label = QLabel(_tr(self._ui_language, "游戏场景", "Game scene"))
+        for value, label in (
+            ("general", _tr(self._ui_language, "通用", "General")),
+            ("moba", "MOBA"), ("LoL", "MOBA · League of Legends"), ("Dota2", "MOBA · Dota 2"),
+            ("Smite", "MOBA · SMITE"), ("HotS", "MOBA · Heroes of the Storm"),
+            ("MobileLegends", "MOBA · Mobile Legends"), ("Strife", "MOBA · Strife"),
+            ("fps", _tr(self._ui_language, "射击", "Shooter")),
+            ("CS2", "CS2 / CS:GO"), ("Valorant", "VALORANT"), ("Apex", "Apex Legends"),
+            ("Fortnite", "Fortnite"), ("Overwatch", "Overwatch"), ("Warzone", "Warzone"), ("PUBG", "PUBG"),
+        ):
+            self.game_scene_combo.addItem(label, value)
+        scene = getattr(self.translation_config, "game_scene", "general")
+        self.game_scene_combo.setCurrentIndex(max(0, self.game_scene_combo.findData(scene)))
+        self.game_hint = QLabel()
+        self.game_hint.setWordWrap(True)
+        translation_form.addRow(self.game_scene_label, self.game_scene_combo)
+        translation_form.addRow(self.game_hint)
+        self.game_scene_combo.currentIndexChanged.connect(self._game_change)
         self._refresh_translation_provider_ui()
         self._refresh_parallel_subtitles()
 
@@ -382,6 +402,8 @@ class SettingsDialog(QDialog):
         download_source_row.addWidget(self.model_download_source_combo)
         download_source_row.addWidget(self.model_download_endpoint_input)
         advanced_form.addRow(_tr(self._ui_language, "模型下载源", "Model Download Source"), download_source_row)
+        self.asr_updates = UpdatePanel(self)
+        advanced_form.addRow(_tr(self._ui_language, "识别模型更新", "Speech model updates"), self.asr_updates)
 
         self.debug_enabled_check = QCheckBox(_tr(self._ui_language, "显示并记录延迟指标", "Show and log latency metrics"))
         self.debug_enabled_check.setChecked(bool(getattr(self.debug_config, "enabled", False)))
@@ -1119,9 +1141,35 @@ class SettingsDialog(QDialog):
             self.translation_test_button.setToolTip(notice if error else "")
         self._refresh_english_fast_path_ui()
 
+    def _game_change(self, *_):
+        self._refresh_game_controls()
+        self._preview()
+
+    def _refresh_game_controls(self):
+        if not hasattr(self, "game_scene_combo"):
+            return
+        local = self.provider_combo.currentData() == "local"
+        english = (self.translation_config.source_lang == "en"
+                   and self.translation_config.target_lang == "zh")
+        enabled = local and english and self.game_scene_combo.currentData() != "general"
+        self.game_scene_label.setVisible(local)
+        self.game_scene_combo.setVisible(local)
+        self.game_scene_combo.setEnabled(english)
+        self.game_hint.setVisible(local)
+        if not english:
+            hint = _tr(self._ui_language, "游戏场景仅适用于离线英语转简体中文。", "Game scenes require offline English to Simplified Chinese.")
+        elif not enabled:
+            hint = _tr(self._ui_language, "通用适合日常对话。选择游戏场景可启用战术术语。", "Use General for everyday conversations. Select a game to enable tactical terms.")
+        else:
+            hint = _tr(self._ui_language,
+                       "已启用游戏术语。使用 CPU 快速模式并关闭“纯英文环境”后，还会优化短报点切句。",
+                       "Game terms are active. For short callout segmentation, use CPU Fast mode with the English-only fast path off.")
+        self.game_hint.setText(hint)
+
     def _refresh_english_fast_path_ui(self):
         if not hasattr(self, "pure_english_environment_check"):
             return
+        self._refresh_game_controls()
         is_english = self.translation_config.source_lang == "en"
         self.pure_english_environment_check.setEnabled(is_english)
         if is_english:
@@ -1371,11 +1419,14 @@ class SettingsDialog(QDialog):
         self.update_config.channel = normalize_update_channel(self.update_channel_combo.currentData())
 
         self.translation_config.provider = normalize_translation_provider(self.provider_combo.currentData())
+        self.translation_config.game_scene = self.game_scene_combo.currentData() or "general"
         self.translation_config.api_key = self.api_key_input.text().strip()
         self.translation_config.model = self.model_input.text().strip() or self.translation_config.model
         self.proxy_panel.collect(self.translation_config)
         self.translation_config.endpoint = self.endpoint_input.text().strip() or self.translation_config.endpoint
         self.whisper_config.device = _normalize_whisper_device(self.whisper_device_combo.currentData())
+        self.whisper_config.check_asr_updates = self.asr_updates.auto.isChecked()
+        self.whisper_config.download_asr_updates = self.asr_updates.idle.isChecked()
         self.whisper_config.cpu_threads = self.cpu_threads_spin.value()
         self.whisper_config.pure_english_environment = bool(self.pure_english_environment_check.isChecked())
         self.whisper_config.enable_english_model = self.whisper_config.pure_english_environment

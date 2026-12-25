@@ -179,6 +179,8 @@ class OverlaySettingsController:
             "enable_english_model",
             "english_model_size",
             "fast_english_model_size",
+            "check_asr_updates",
+            "download_asr_updates",
         ):
             if hasattr(whisper_config, key):
                 setattr(app.config.whisper, key, getattr(whisper_config, key))

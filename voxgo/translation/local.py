@@ -49,6 +49,14 @@ class LocalTranslationProvider(TranslatorProvider):
         return False
 
     def _translate_sync(self, request, model_id=None):
+        from voxgo.game.profiles import selected
+        scene = selected(self.config)
+        if scene != "general" and (request.source_lang, request.target_lang) == ("en", "zh"):
+            from voxgo.game.translation import render
+            return render(request, scene, lambda text: self._opus(replace(request, text=text), model_id))
+        return self._opus(request, model_id)
+
+    def _opus(self, request, model_id=None):
         model_id = model_id or getattr(self.config, "local_model", DEFAULT_LOCAL_MODEL)
         direction = f"{request.source_lang}-{request.target_lang}"
         model = LOCAL_MODELS.get(model_id)

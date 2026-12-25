@@ -7,13 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, for example 0.7.2"
+        description: "Release version, for example 0.7.3"
         required: true
-        default: "0.7.2"
+        default: "0.7.3"
       register_only:
         description: "Only register and verify credentials. Do not build or publish."
         type: boolean
         default: false
+      preflight_only:
+        description: "Stage signed patches on the two patch mirrors only. Keep client releases and feeds unchanged."
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -44,6 +48,9 @@ jobs:
     if: ${{ !inputs.register_only }}
     environment: voxgo-release
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
 
     steps:
       - name: Checkout source
@@ -79,13 +86,13 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ env.APP_VERSION == '0.7.2' && '3.10.11' || '3.10' }}
+          python-version: ${{ (env.APP_VERSION == '0.7.2' || env.APP_VERSION == '0.7.3') && '3.10.11' || '3.10' }}
 
       - name: Install dependencies
         shell: powershell
         run: |
-          if ($env:APP_VERSION -in '0.7.1','0.7.2') {
-            $base = if ($env:APP_VERSION -eq '0.7.2') { '0.7.1' } else { '0.7.0' }
+          if ($env:APP_VERSION -in '0.7.1','0.7.2','0.7.3') {
+            $base = @{ '0.7.1'='0.7.0'; '0.7.2'='0.7.1'; '0.7.3'='0.7.2' }[$env:APP_VERSION]
             git show "patch-base-v${base}:patch-requirements.txt" | Set-Content -Encoding ascii patch-constraints.txt
             if ($LASTEXITCODE) { throw "Missing $base dependency snapshot" }
             $env:PIP_CONSTRAINT = (Resolve-Path patch-constraints.txt).Path
@@ -102,19 +109,41 @@ jobs:
           .\.venv-win\Scripts\python.exe -m compileall voxgo tests main.py
           .\.venv-win\Scripts\python.exe -m unittest discover -s tests -v
 
+      - name: Sign the pinned general ASR catalog with rollout disabled
+        if: inputs.preflight_only && env.APP_VERSION == '0.7.3' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          VOXGO_PATCH_SIGNING_KEY: ${{ secrets.VOXGO_PATCH_SIGNING_KEY }}
+        run: .\.venv-win\Scripts\python.exe scripts/sign_pinned_asr.py
+
+      - name: Retain the verified ASR catalog for separate deployment
+        if: inputs.preflight_only && env.APP_VERSION == '0.7.3'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-asr-${{ env.APP_VERSION }}
+          path: build/model-index/general.json
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Download official upgrade sources and reuse their protected models and CUDA libraries
-        if: env.APP_VERSION == '0.7.1' || env.APP_VERSION == '0.7.2'
+        if: env.APP_VERSION == '0.7.1' || env.APP_VERSION == '0.7.2' || env.APP_VERSION == '0.7.3'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $previous = (Get-Content docs/update.json -Raw | ConvertFrom-Json).latest
           $versions = @('0.7.0')
-          if ($env:APP_VERSION -eq '0.7.2') {
-            if ($previous -ne '0.7.1') { throw "Expected 0.7.1 before transition" }
+          if ($env:APP_VERSION -in '0.7.2','0.7.3') {
+            if ($env:APP_VERSION -eq '0.7.2' -and $previous -ne '0.7.1') { throw "Expected 0.7.1 before transition" }
             $versions += '0.7.1'
             gh release download v0.7.1 --pattern "[0-9a-f]*.zip" --dir build/upgrade-source
             if ($LASTEXITCODE) { throw "Cannot retrieve the signed 0.7.1 upgrade payloads" }
+          }
+          if ($env:APP_VERSION -eq '0.7.3') {
+            if ($previous -ne '0.7.2') { throw "Expected 0.7.2 before 0.7.3" }
+            $versions += '0.7.2'
+            gh release download v0.7.2 --pattern "[0-9a-f]*.zip" --dir build/upgrade-source
+            if ($LASTEXITCODE) { throw "Cannot retrieve the signed 0.7.2 upgrade payloads" }
           }
           foreach ($version in $versions) {
             foreach ($edition in 'lite','full','full-cuda') {
@@ -126,7 +155,7 @@ jobs:
           if ($LASTEXITCODE) { throw "Protected asset verification failed" }
 
       - name: Collect CUDA runtime
-        if: env.APP_VERSION != '0.7.1' && env.APP_VERSION != '0.7.2'
+        if: env.APP_VERSION != '0.7.1' && env.APP_VERSION != '0.7.2' && env.APP_VERSION != '0.7.3'
         shell: powershell
         run: |
           .\scripts\collect_cuda_runtime.ps1 -InstallNvidiaPipPackages
@@ -160,7 +189,7 @@ jobs:
 
       - name: Prepare optional cross-version patches
         id: routes
-        if: env.APP_VERSION == '0.7.2' || hashFiles(format('docs/releases/v{0}.patch-sources.json', env.APP_VERSION)) != ''
+        if: env.APP_VERSION == '0.7.2' || env.APP_VERSION == '0.7.3' || hashFiles(format('docs/releases/v{0}.patch-sources.json', env.APP_VERSION)) != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -189,16 +218,58 @@ jobs:
           .\.venv-win\Scripts\python.exe scripts/windows_acceptance/verify_transition.py
           if ($LASTEXITCODE) { throw "0.7.2 transition acceptance failed" }
 
+      - name: Require all fifteen signed Windows upgrades and rollbacks before publishing 0.7.3
+        if: env.APP_VERSION == '0.7.3'
+        shell: pwsh
+        env:
+          TRANSITION_FILES: ${{ steps.routes.outputs.transition_files }}
+        run: |
+          if (-not $env:TRANSITION_FILES) { throw "Missing verified 0.7.1 downloader ZIPs" }
+          .\.venv-win\Scripts\python.exe scripts/windows_acceptance/verify_073.py
+          if ($LASTEXITCODE) { throw "0.7.3 upgrade acceptance failed" }
+
       - name: Retain signed transition results and public indices
-        if: env.APP_VERSION == '0.7.2'
+        if: env.APP_VERSION == '0.7.2' || env.APP_VERSION == '0.7.3'
         uses: actions/upload-artifact@v4
         with:
-          name: signed-transition-0.7.2
+          name: signed-transition-${{ env.APP_VERSION }}
           path: |
             build/product-routes/acceptance.json
             build/product-routes/indices/
           if-no-files-found: error
           retention-days: 14
+
+      # Preserve the exact bytes before assigning any immutable mirror URLs.
+      - name: Retain candidate metadata and compatibility assets
+        if: inputs.preflight_only && steps.routes.outputs.prepared == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: preflight-assets-${{ env.APP_VERSION }}
+          path: |
+            release-notes.md
+            release/*-r0.inventory.json
+            release/patch-python.txt
+            release/patch-requirements.txt
+            build/product-routes/assets/
+            build/product-routes/indices/
+            build/product-routes/acceptance.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Retain the exact preflight client and runtime archives
+        if: inputs.preflight_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: preflight-portable-${{ env.APP_VERSION }}
+          path: |
+            release/VoxGo-v${{ env.APP_VERSION }}-lite.zip
+            release/VoxGo-v${{ env.APP_VERSION }}-full.zip
+            release/VoxGo-v${{ env.APP_VERSION }}-full-cuda.zip
+            release/VoxGo-v${{ env.APP_VERSION }}-cuda-runtime.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Check out the independent patch publisher
         if: steps.routes.outputs.prepared == 'true'
@@ -221,21 +292,25 @@ jobs:
         shell: pwsh
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          REQUIRE_BOTH: ${{ inputs.preflight_only }}
         run: |
           .\.venv-win\Scripts\python scripts/publish_gitcode_patches.py --tag "$env:TAG_NAME" --assets build/product-routes/assets
           if ($LASTEXITCODE) {
+            if ($env:REQUIRE_BOTH -eq 'true') { throw "Preflight requires both public mirrors" }
             Write-Warning "GitCode patch verification failed. The verified GitHub backup remains available."
             "GitCode patch mirror needs attention for $env:TAG_NAME. The verified GitHub backup remains available." >> $env:GITHUB_STEP_SUMMARY
             exit 0
           }
 
       - name: Archive patch build inputs
+        if: github.event_name == 'push' || github.event.inputs.preflight_only == 'false'
         shell: pwsh
         run: |
           .\.venv-win\Scripts\python.exe scripts/patch_base_archive.py store --version "$env:APP_VERSION" --directory release
           if ($LASTEXITCODE) { throw "Patch build inputs could not be archived" }
 
       - name: Create GitHub Release
+        if: github.event_name == 'push' || github.event.inputs.preflight_only == 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG_NAME }}
@@ -253,6 +328,7 @@ jobs:
           overwrite_files: true
 
       - name: Sync GitCode Lite mirror
+        if: github.event_name == 'push' || github.event.inputs.preflight_only == 'false'
         id: gitcode_mirror
         # A mirror outage must not block the already-published GitHub update.
         continue-on-error: true
@@ -273,6 +349,7 @@ jobs:
           "verified=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Update website release manifest
+        if: github.event_name == 'push' || github.event.inputs.preflight_only == 'false'
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}

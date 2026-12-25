@@ -3019,4 +3019,26 @@ from voxgo.i18n_detection import MESSAGES as DETECTION_MESSAGES
 
 MESSAGES.update(DETECTION_MESSAGES)
 
+MESSAGES.update({
+    'Game terms are active. For short callout segmentation, use CPU Fast mode with the English-only fast path off.': ('已启用游戏术语。使用 CPU 快速模式并关闭“纯英文环境”后，还会优化短报点切句。', 'ゲーム用語が有効です。短い報告の区切りを最適化するには、CPU の高速モードで英語専用設定をオフにしてください。', '게임 용어가 활성화되었습니다. 짧은 콜을 구분하려면 CPU 빠른 모드에서 영어 전용 설정을 끄세요.', 'Игровые термины включены. Для разделения коротких команд выберите быстрый режим на CPU и отключите режим «Только английский».'),
+    'Game scene': ('游戏场景', 'ゲームシーン', '게임 장면', 'Игровой профиль'),
+    'Speech model updates': ('识别模型更新', '音声認識モデルの更新', '음성 인식 모델 업데이트', 'Обновления моделей речи'),
+    'Check for speech model updates automatically': ('自动检查识别模型更新', '音声認識モデルの更新を自動確認', '음성 인식 모델 업데이트 자동 확인', 'Автоматически проверять обновления моделей речи'),
+    'Download updates when idle': ('空闲时自动下载更新', '待機中に更新を自動ダウンロード', '유휴 상태일 때 업데이트 자동 다운로드', 'Загружать обновления во время простоя'),
+    'Check and update': ('检查并更新', '確認して更新', '확인 및 업데이트', 'Проверить и обновить'),
+    'Checking': ('正在检查', '確認中', '확인 중', 'Проверка'),
+    'Up to date': ('已是最新', '最新版です', '최신 버전', 'Установлена последняя версия'),
+    'Update available': ('有可用更新', '更新があります', '업데이트 가능', 'Есть обновление'),
+    'Verified, awaiting activation': ('已校验，等待切换', '検証済み、切り替え待ち', '검증 완료, 전환 대기 중', 'Проверено, ожидание активации'),
+    'Waiting for idle': ('等待空闲', '待機状態を待っています', '유휴 상태 대기 중', 'Ожидание простоя'),
+    'Downloading': ('正在下载', 'ダウンロード中', '다운로드 중', 'Загрузка'),
+    'Update failed, keeping available model': ('更新失败，继续使用可用模型', '更新に失敗したため利用可能なモデルを使います', '업데이트 실패, 사용 가능한 모델 유지', 'Сбой обновления, используется доступная модель'),
+    'Rolled back': ('已回退', '復元済み', '되돌림 완료', 'Выполнен откат'),
+    'Not yet offered': ('暂未推送', '未配信', '아직 배포되지 않음', 'Пока недоступно'),
+    'General': ('通用', '標準', '일반', 'Обычный'),
+    'Shooter': ('射击', 'シューティング', '슈팅', 'Шутер'),
+    'Game scenes require offline English to Simplified Chinese.': ('游戏场景仅适用于离线英语转简体中文。', 'ゲームシーンはオフライン英語→簡体字中国語専用です。', '게임 장면은 오프라인 영어 → 중국어 간체에서만 지원됩니다.', 'Для игровых профилей нужен офлайн-перевод с английского на упрощённый китайский.'),
+    'Use General for everyday conversations. Select a game to enable tactical terms.': ('通用适合日常对话。选择游戏场景可启用战术术语。', '日常会話には標準を使います。ゲームを選ぶと戦術用語が有効になります。', '일상 대화에는 일반 모드를 사용하세요. 게임을 선택하면 전술 용어가 활성화됩니다.', 'Для повседневного общения используйте обычный профиль. Выберите игру для тактических терминов.'),
+})
+
 QT_MESSAGES = frozenset(['&Abort', '&Add to Custom Colors', '&Apply', '&Basic colors', '&Cancel', '&Close', '&Custom colors', '&Discard', '&Green:', '&HTML:', '&Ignore', '&No', '&OK', '&Open', '&Red:', '&Retry', '&Sat:', '&Save', '&Val:', '&Yes', 'A&lpha channel:', 'Abort', 'Apply', 'Bl&ue:', 'Cancel', 'Close', 'Discard', 'Hu&e:', 'Ignore', 'No', 'OK', 'Open', 'Reset', 'Restore Defaults', 'Retry', 'Save', 'Select Color', 'Yes'])

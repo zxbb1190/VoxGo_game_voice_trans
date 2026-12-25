@@ -63,7 +63,7 @@ def clone(source, app):
             shutil.copy2(item, dest)
 
 
-def rollback(source, sources, package, scratch, stage):
+def rollback(source, sources, package, scratch, stage, *, fixed=None):
     app = scratch / '回滚 test'
     app.mkdir()
     clone(source, app)
@@ -85,14 +85,15 @@ def rollback(source, sources, package, scratch, stage):
         assert installed(app) == previous
         assert (app / WORK / 'rejected').read_text('ascii') == str(len(sources))
         assert stage(app, index, out) == 'patch_repair'
-        assert inventory(app) == (previous['files'], sources[0]['fixed'])
+        assert inventory(app) == (previous['files'], fixed if fixed is not None else sources[0]['fixed'])
         preserved(app)
         return error.split(']')[0].lstrip('[') if error.startswith('[') else 'startup timeout'
     finally:
         close_test_children(app)
 
 
-def scenario(original, sources, package, args, scratch, stage, prior):
+def scenario(original, sources, package, args, scratch, stage, prior, *,
+             prior_version='0.7.1', model_probe=None):
     app = scratch / '升级 test'
     app.mkdir()
     clone(original, app)
@@ -100,17 +101,17 @@ def scenario(original, sources, package, args, scratch, stage, prior):
     base = sources[0]
     version, edition = base['base'], base['edition']
     if prior:
-        index = load_json(Path('docs/patches/0.7.0/to-0.7.1') / f'{edition}.json')
-        assert stage(app, index, args.archives, '0.7.1') == 'patch_ready'
+        index = load_json(Path('docs/patches') / version / f'to-{prior_version}' / f'{edition}.json')
+        assert stage(app, index, args.archives, prior_version) == 'patch_ready'
         try:
             launch(app)
-            assert installed(app) == {'revision': 1, 'files': sources[1]['files']}
-            assert inventory(app) == (sources[1]['files'], base['fixed'])
+            assert installed(app) == {'revision': prior, 'files': sources[prior]['files']}
+            assert inventory(app) == (sources[prior]['files'], base['fixed'])
             preserved(app)
         finally:
             close_test_children(app)
     if args.test_signing:
-        # Only after the real 0.7.1 upgrade has used the original embedded trust key.
+        # Apply the historical upgrade with its original trust key first.
         atomic_write(app / METADATA, encoded(base))
     assert load_json(app / METADATA) == base
     current = installed(app)
@@ -121,8 +122,13 @@ def scenario(original, sources, package, args, scratch, stage, prior):
     target = load_json(args.routes / 'assets' / f'patch-{version}-{edition}-r{revision}.inventory.json')
     assert target['product_version'] == APP_VERSION and target['public_key'] == base['public_key']
     assert target['fixed'] == base['fixed'] and target['files'] == load_json(package / METADATA)['files']
-    failure = rollback(app, sources, package, scratch, stage)
-    protected = [app / name for name in base['fixed']] + [app / 'VoxGo.exe', app / METADATA]
+    fixed = dict(base['fixed'])
+    if model_probe:
+        extra = model_probe.seed(app, edition)
+        assert fixed.keys().isdisjoint(extra)
+        fixed.update(extra)
+    failure = rollback(app, sources, package, scratch, stage, fixed=fixed)
+    protected = [app / name for name in fixed] + [app / 'VoxGo.exe', app / METADATA]
     protected += [p for p in (app / '_updater').rglob('*') if p.is_file()]
     before = {p: (p.stat().st_ino, p.stat().st_mtime_ns) for p in protected}
     try:
@@ -133,11 +139,14 @@ def scenario(original, sources, package, args, scratch, stage, prior):
         close_test_children(app)
         launch(app)
         assert installed(app) == {'revision': revision, 'files': target['files']}
-        assert inventory(app) == (target['files'], base['fixed'])
+        assert inventory(app) == (target['files'], fixed)
         assert all((p.stat().st_ino, p.stat().st_mtime_ns) == state for p, state in before.items())
         preserved(app)
         close_test_children(app)
-        launch(app)
+        if model_probe:
+            model_probe.restart(app)
+        else:
+            launch(app)
         assert installed(app)['revision'] == revision
         preserved(app)
     finally:

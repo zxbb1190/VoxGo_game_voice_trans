@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from scripts.build_website_changelog import github_json, release_notes
-from scripts.transition_release import TRANSITION, transition_payloads
+from scripts.transition_release import BRIDGE, TRANSITION, transition_payloads
 from voxgo.update.checker import gitcode_lite_url, is_newer_version
 from voxgo.update.patch_sources import PATCH_REPO, repository_for
 
@@ -63,7 +63,7 @@ def sync_site(root, version, release, hashes, mirror_verified=False):
     assets = {asset['name']: asset for asset in release.get('assets', [])}
     if repository_for(version) == PATCH_REPO:
         packages = {package_name(version, edition) for edition in EDITIONS}
-        extras = transition_payloads(root / 'docs/patches') if version == TRANSITION else {}
+        extras = transition_payloads(root / 'docs/patches', version) if version in (TRANSITION, BRIDGE) else {}
         expected = packages | set(extras)
         if set(assets) != expected or len(release['assets']) != len(expected):
             raise ValueError('Expected exactly the four portable packages and any required transition ZIPs')

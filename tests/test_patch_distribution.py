@@ -89,7 +89,7 @@ class PatchDistributionTests(unittest.TestCase):
                 self.assertEqual([c[c.index('--repo') + 1] for c in commands], expected)
                 self.assertEqual(commands[-1][-3], f'patch-{base}-lite-r{len(tags)}.inventory.json')
 
-    def test_transition_requires_nine_paths_and_excludes_unmigrated_clients_later(self):
+    def test_transition_requires_nine_paths_and_only_073_also_supports_071(self):
         plan = Path(__file__).resolve().parents[1] / 'docs/releases/v0.7.2.patch-sources.json'
         configuration = json.loads(plan.read_text('utf8'))
         transition.validate_plan(configuration)
@@ -97,10 +97,66 @@ class PatchDistributionTests(unittest.TestCase):
             for tags in editions.values():
                 self.assertEqual(transition.first_revision('0.7.2', version, tags), 0)
                 self.assertIsNone(transition.first_revision('0.7.3', version, tags))
-                self.assertEqual(transition.first_revision('0.7.3', version, tags + ['v0.7.2']), len(tags) + 1)
+                self.assertEqual(transition.first_revision('0.7.3', version, tags + ['v0.7.2']), len(tags))
+                self.assertEqual(transition.first_revision('0.7.4', version, tags + ['v0.7.2']), len(tags) + 1)
         configuration['0.7.0']['lite'] = []
         with self.assertRaisesRegex(ValueError, 'nine'):
             transition.validate_plan(configuration)
+
+    def test_073_all_fifteen_direct_upgrade_paths_are_required(self):
+        plan = Path(__file__).resolve().parents[1] / 'docs/releases/v0.7.3.patch-sources.json'
+        configuration = json.loads(plan.read_text('utf8'))
+        transition.validate_plan(configuration, '0.7.3')
+        paths = {(base, ed, r) for base, editions in configuration.items()
+                 for ed, tags in editions.items()
+                 for r in range(transition.first_revision('0.7.3', base, tags), len(tags) + 1)}
+        self.assertEqual(len(paths), 15)
+        for ed in ('lite', 'full', 'full-cuda'):
+            self.assertEqual({(base, r) for base, edition, r in paths if ed == edition},
+                             {('0.7.0', 1), ('0.7.0', 2), ('0.7.1', 0), ('0.7.1', 1), ('0.7.2', 0)})
+        configuration['0.7.1']['full'].clear()
+        with self.assertRaisesRegex(ValueError, 'fifteen'):
+            transition.validate_plan(configuration, '0.7.3')
+
+    def test_073_only_copies_legacy_payloads_to_main_release(self):
+        extra = self.assets / ('b' * 64 + '.zip')
+        extra.write_bytes(b'other')
+        other = extra.rename(self.assets / (file_hash(extra) + '.zip'))
+        legacy = {self.archive.name: self.archive.stat().st_size}
+        all_zips = {**legacy, other.name: other.stat().st_size}
+        with patch.object(transition, 'transition_payloads', side_effect=[all_zips, legacy]):
+            self.assertEqual(transition.main_release_files(self.root, '0.7.3'), [self.archive.as_posix()])
+
+    def test_073_full_can_only_retain_exact_stock_base(self):
+        from scripts.revision_release import fixed_for_upgrade
+        from voxgo.asr.model_catalog import pinned_general
+
+        prefix = '_internal/.models/models--Systran--faster-whisper-base/'
+        snapshot = prefix + 'snapshots/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/'
+        config = '_internal/config.json'
+        old = {
+            config: '1' * 64,
+            prefix + 'refs/main': 'a071211ff6001a1e7b512994cb14383d454762c634b7ea03651a2c7de41b5117',
+            snapshot + 'config.json': '56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a',
+            snapshot + 'model.bin': 'd01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9',
+            snapshot + 'tokenizer.json': 'fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab',
+            snapshot + 'vocabulary.txt': '34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913',
+        }
+        bundled = '_internal/.models/voxgo-asr/general/bundled/'
+        new = {bundled + name: item['sha256'] for name, item in pinned_general().files.items()}
+        new[config] = old[config]
+        source = dict(base='0.7.2', fixed=old)
+        target = dict(edition='full', fixed=new)
+        self.assertEqual(fixed_for_upgrade(source, target, '0.7.3'), old)
+        for name in (config, bundled + 'model.bin', '_internal/.models/extra', '_internal/runtime/cuda/a.dll'):
+            modified = {**new, name: '0' * 64}
+            self.assertEqual(fixed_for_upgrade(source, dict(target, fixed=modified), '0.7.3'), modified)
+        damaged = {**old, snapshot + 'model.bin': '0' * 64}
+        self.assertEqual(fixed_for_upgrade(dict(source, fixed=damaged), target, '0.7.3'), new)
+        for edition in ('lite', 'full-cuda'):
+            self.assertEqual(fixed_for_upgrade(source, dict(target, edition=edition), '0.7.3'), new)
+        self.assertEqual(fixed_for_upgrade(source, target, None), new)
+        self.assertEqual(fixed_for_upgrade(source, target, '0.7.4'), new)
 
     def test_main_release_list_contains_only_verified_payloads(self):
         expected = {self.archive.name: self.archive.stat().st_size}
@@ -117,16 +173,26 @@ class PatchDistributionTests(unittest.TestCase):
 
     def test_legacy_clients_get_full_update_without_a_broken_route(self):
         plan = {'0.7.0': {'lite': ['v0.7.1']}, '0.7.1': {'full': []}}
-        with patch.object(routes, 'APP_VERSION', '0.7.3'), \
+        with patch.object(routes, 'APP_VERSION', '0.7.4'), \
                 patch.object(Path, 'is_file', return_value=True), \
                 patch.object(Path, 'read_text', return_value=json.dumps(plan)), \
                 patch.object(routes, 'restore') as restore, patch.object(routes, 'distribute') as send:
             output = self.root / 'out'
-            routes.prepare('0.7.3', self.root, output)
-            routes.publish('0.7.3', output)
+            routes.prepare('0.7.4', self.root, output)
+            routes.publish('0.7.4', output)
             restore.assert_not_called()
             send.assert_not_called()
             self.assertFalse((output / 'indices').exists())
+
+    def test_preflight_keeps_client_release_and_feeds_unchanged(self):
+        path = Path(__file__).resolve().parents[1] / '.github/workflows/publish-release.yml'
+        workflow = path.read_text(encoding='utf8')
+        self.assertIn('default: true', workflow.split('preflight_only:', 1)[1].split('permissions:')[0])
+        for name in ('Archive patch build inputs', 'Create GitHub Release',
+                     'Sync GitCode Lite mirror', 'Update website release manifest'):
+            self.assertIn(f"- name: {name}\n        if: github.event_name == 'push' || "
+                          "github.event.inputs.preflight_only == 'false'\n", workflow)
+        self.assertLess(workflow.index('Retain the exact preflight'), workflow.index('product_release_routes.py publish'))
 
     def test_both_workflows_use_the_patch_repository(self):
         folder = Path(__file__).resolve().parents[1] / '.github/workflows'
@@ -139,6 +205,7 @@ class PatchDistributionTests(unittest.TestCase):
             self.assertNotIn('gh release upload', workflow)
         self.assertLess(release.index('product_release_routes.py publish'), release.index('Create GitHub Release'))
         self.assertLess(release.index('verify_transition.py'), release.index('product_release_routes.py publish'))
+        self.assertLess(release.index('verify_073.py'), release.index('product_release_routes.py publish'))
         self.assertIn('steps.routes.outputs.transition_files', release)
         self.assertEqual(release.split('files: |')[1].split('fail_on_unmatched_files')[0].count('.zip'), 4)
         self.assertIn('patch_distribution.py --tag', patch_job)

@@ -26,8 +26,17 @@ telemetry_hooks = runpy.run_path(str(root / "scripts" / "build_telemetry.py"))["
 version = runpy.run_path(str(root / "voxgo" / "app_info.py"))["APP_VERSION"]
 release_hooks = telemetry_hooks(safe_config.parent, version, edition, os.environ)
 
+model_cache = root / ".models"
+trial_cache = os.environ.get("VOXGO_TRIAL_MODEL_CACHE")
+if trial_cache:
+    if release_hooks or patch_build or not include_model or include_cuda_runtime:
+        raise ValueError("Game trial must be a standalone, unsigned Full package")
+    model_cache = Path(trial_cache)
+    release_hooks.append(str(root / "hooks" / "game_trial.py"))
+
 datas = [
     (str(package_info), "."),
+    (str(root / "assets" / "licenses" / "general-base"), "licenses/general-base"),
     (str(safe_config), "."),
     (str(root / "assets" / "voxgo.ico"), "assets"),
     (str(root / "assets" / "speech-samples"), "assets/speech-samples"),
@@ -44,7 +53,7 @@ if include_model:
     safe_models = Path(workpath) / "packaged_models" / ".models"
     shutil.rmtree(safe_models.parent, ignore_errors=True)
     safe_models.mkdir(parents=True, exist_ok=True)
-    cachedir_tag = root / ".models" / "CACHEDIR.TAG"
+    cachedir_tag = model_cache / "CACHEDIR.TAG"
     if cachedir_tag.exists():
         shutil.copy2(cachedir_tag, safe_models / "CACHEDIR.TAG")
 
@@ -57,8 +66,13 @@ if include_model:
     for model_size in sorted(str(item or "").strip() for item in model_sizes):
         if not model_size:
             continue
+        if model_size == "base" and not include_cuda_runtime:
+            # Keep the pinned CPU model separate from users' original HF/MS caches.
+            stage_general = runpy.run_path(str(root / "scripts" / "stage_general_base.py"))["stage_general"]
+            stage_general(root / ".packaged_models" / "general", safe_models / "voxgo-asr/general/bundled")
+            continue
         model_repo = f"models--Systran--faster-whisper-{model_size}"
-        source_repo = root / ".models" / model_repo
+        source_repo = model_cache / model_repo
         if not source_repo.exists():
             raise FileNotFoundError(f"Packaged Whisper model cache is missing: {source_repo}")
 

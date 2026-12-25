@@ -37,6 +37,7 @@ class TranslationConfig:
     proxy_port: int = 7890
     subtitle_prompt: str = "v1"
     incremental_subtitles: bool = True
+    game_scene: str = "general"
 
 
 @dataclass

@@ -239,7 +239,16 @@ def check_product_defaults(root: Path, base_ref: str) -> list[str]:
             if class_name == "WhisperDeviceConfig":
                 # The editable settings model now exposes the existing packaged default.
                 base_defaults.setdefault("cpu_threads", DEFAULT_CONFIG_PATHS["whisper.cpu_threads"])
+            if class_name in {"WhisperConfig", "WhisperDeviceConfig"}:
+                for field in ("check_asr_updates", "download_asr_updates"):
+                    if current_defaults.get(field) is not True:
+                        raise PreflightError("Expected automatic ASR updates for managed models")
+                    base_defaults.setdefault(field, True)
             if class_name == "WhisperConfig":
+                # Only an eligible runtime snapshot may opt into game inference.
+                if current_defaults.get("game_scene") != "general":
+                    raise PreflightError("Game recognition requires an explicit eligible scene")
+                base_defaults.setdefault("game_scene", "general")
                 # A CUDA fallback belongs to the running session. A fresh process
                 # must probe its own hardware, including after a restart.
                 base_defaults.setdefault("auto_cpu_fallback", False)

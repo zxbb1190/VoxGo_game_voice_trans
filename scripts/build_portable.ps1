@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.7.2",
+    [string]$Version = "0.7.3",
     [switch]$SkipLite,
     [switch]$SkipFull,
     [switch]$SkipFullCuda,
@@ -82,7 +82,10 @@ function Build-Portable {
     )
 
     if ($IncludeModel -eq "1") {
-        foreach ($modelSize in @("small", "base")) {
+        # CPU Full stages the verified general INT8 files in VoxGo.spec.
+        $legacyModels = @("small")
+        if ($IncludeCudaRuntimeForPackage) { $legacyModels += "base" }
+        foreach ($modelSize in $legacyModels) {
             $modelRoot = ".models\models--Systran--faster-whisper-$modelSize"
             $modelRef = Join-Path $modelRoot "refs\main"
             $hasModelCache = $false

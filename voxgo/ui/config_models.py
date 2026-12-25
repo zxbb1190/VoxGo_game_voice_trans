@@ -232,6 +232,8 @@ class WhisperDeviceConfig:
     model_download_source: str = "modelscope"
     model_download_endpoint: str = ""
     cpu_threads: int = 2
+    check_asr_updates: bool = True
+    download_asr_updates: bool = True
 
 
 UPDATE_CHANNEL_OPTIONS = (

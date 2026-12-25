@@ -89,15 +89,15 @@ class ReleaseMetadataTests(unittest.TestCase):
     def test_future_main_release_blocks_extra_attachments_before_site_sync(self):
         with tempfile.TemporaryDirectory() as folder:
             root, _, hashes, release = self.fixture(folder)
-            release['tag_name'] = 'v0.7.3'
+            release['tag_name'] = 'v0.7.4'
             for asset in release['assets']:
                 for field in ('name', 'browser_download_url'):
-                    asset[field] = asset[field].replace('0.6.0', '0.7.3')
+                    asset[field] = asset[field].replace('0.6.0', '0.7.4')
             manifest = root / 'docs/update.json'
             before = manifest.read_bytes()
             for name in ('a' * 64 + '.zip', 'patch-0.7.1-lite-r1.inventory.json'):
                 with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'exactly the four'):
-                    metadata.sync_site(root, '0.7.3', dict(release, assets=release['assets'] + [{'name': name}]), hashes)
+                    metadata.sync_site(root, '0.7.4', dict(release, assets=release['assets'] + [{'name': name}]), hashes)
                 self.assertEqual(manifest.read_bytes(), before)
 
     def test_transition_only_syncs_with_exact_verified_main_payloads(self):

@@ -15,6 +15,7 @@ class LanguageAudioConfig(AudioConfig):
     # Internal event-time metadata, not a new telemetry field or a new preset.
     diagnostics_latency_mode: str = "custom"
     speech_strategy: str = ""
+    game_scene: str = "general"
 
 
 def normalize_multilingual_strategy(value):
@@ -53,6 +54,12 @@ def effective_speech_config(config, *, experimental=False):
             strategy = "english_adaptive_short"
         audio = LanguageAudioConfig(**{f.name: getattr(config.audio, f.name) for f in fields(AudioConfig)},
                                     diagnostics_latency_mode="fast", speech_strategy=strategy)
+        from voxgo.game.profiles import selected
+        scene = selected(config.translation)
+        if (scene != "general" and w.active_model_size == "base" and not w.pure_english_environment):
+            audio.game_scene = scene
+            whisper = replace(w, game_scene=scene)
+            return replace(config, audio=audio, whisper=whisper)
         return replace(config, audio=audio)
     strategy = (normalize_multilingual_strategy(getattr(config.whisper, "multilingual_asr_strategy", LEGACY))
                 if experimental else SOURCE_SPEECH_STRATEGIES.get(source, LEGACY))
@@ -89,6 +96,6 @@ def audio_runtime_signature(config):
         "chunk_duration_ms", "speech_threshold_blocks", "silence_limit_blocks",
         "max_buffer_blocks", "max_speech_seconds", "pre_roll_ms", "speech_idle_timeout_ms",
     )) + tuple(getattr(audio, name, default) for name, default in (
-        ("diagnostics_latency_mode", ""), ("speech_strategy", ""), ("source_mode", "system"),
+        ("game_scene", "general"), ("diagnostics_latency_mode", ""), ("speech_strategy", ""), ("source_mode", "system"),
         ("process_path", ""), ("process_id", 0), ("process_started", 0),
     ))

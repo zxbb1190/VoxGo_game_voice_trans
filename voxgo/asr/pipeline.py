@@ -443,6 +443,7 @@ class SpeechPipeline:
         self._model_preparation_requested = threading.Event()
         self._stop_requested = threading.Event()
         self._recent_transcripts = deque(maxlen=12)
+        self._game_previous = None
         self._weak_transcript_filter = WeakCandidateTranscriptFilter()
         self._candidate_policy = CandidatePolicy()
         self._pending_buffer = PendingSegmentBuffer(initial_policy.pending_timeout_seconds)
@@ -741,8 +742,14 @@ class SpeechPipeline:
             with self._processing_lock:
                 audio_data = segment.audio_data
                 closed_short = False
+                game = (item.incremental_english and
+                        getattr(item.whisper_config_snapshot, "game_scene", "general") != "general")
+                game_pad = False
                 if item.incremental_english:
                     closed_short = clear_short_callout(segment)
+                    if game:
+                        from voxgo.game.transcript import pad_needed
+                        game_pad = bool(pad_needed(segment, closed_short))
                 elif self._english_fast_item(item):
                     from voxgo.asr.quiet_speech import prepare_quiet_audio, closed_short_turn
                     closed_short = closed_short_turn(segment)
@@ -755,7 +762,13 @@ class SpeechPipeline:
                     item.whisper_config_snapshot,
                     closed_short=closed_short,
                     incremental=item.incremental_english,
+                    game_pad=game_pad,
                 )
+                pending_game = None
+                if game:
+                    from voxgo.game.transcript import adjust
+                    result, pending_game = adjust(result, item, self._game_previous, time.monotonic())
+                self._game_previous = None
             self._refresh_trace_recognizer_metadata(trace, recognizer)
             trace.transcription_finished_at = time.time()
             text = result.text
@@ -924,6 +937,7 @@ class SpeechPipeline:
                             or item.language_revision != self._language_revision_getter()):
                         return
                     self._incremental.committed = text
+            self._game_previous = pending_game
             item_id = self._next_item_id()
             trace.item_id = item_id
             self._latency_traces[item_id] = trace
@@ -1064,13 +1078,15 @@ class SpeechPipeline:
 
     @staticmethod
     def _transcribe_with_language_snapshot(recognizer, audio_data: bytes, sample_rate: int, language: str,
-                                           config_snapshot=None, *, closed_short=False, incremental=False):
+                                           config_snapshot=None, *, closed_short=False, incremental=False, game_pad=False):
         transcribe = recognizer.transcribe_audio_bytes_with_language
         try:
             from voxgo.asr.whisper_engine import SpeechRecognizer
             options = {"closed_short": True} if closed_short and isinstance(recognizer, SpeechRecognizer) else {}
             if incremental and isinstance(recognizer, SpeechRecognizer):
                 options["incremental"] = True
+                if game_pad:
+                    options["game_pad"] = True
             return transcribe(audio_data, sample_rate=sample_rate, language_override=language,
                               config_override=config_snapshot, **options)
         except TypeError as exc:
@@ -1234,6 +1250,12 @@ class SpeechPipeline:
         incremental = getattr(work_item, "incremental_english", False)
         completed = ((incremental or SpeechPipeline._english_fast_item(work_item)) and voice >= .40 and boundary
                      and not self._recognition_busy and self._queue.empty())
+        if (not completed and incremental and not self._recognition_busy and self._queue.empty()
+                and getattr(work_item.whisper_config_snapshot, "game_scene", "general") != "general"
+                and not self._busy_weak_buffer.has_pending()):
+            from voxgo.game.short import eligible
+            if eligible(work_item):
+                return False
         return not completed
 
     def _handle_pending(self, work_item: SpeechWorkItem, now: float, mode_policy: RecognitionModePolicy):
@@ -1273,7 +1295,13 @@ class SpeechPipeline:
         if item.low_confidence or weak_expired(item.trace, policy.weak_stale_drop_seconds, now):
             return False
         if item.incremental_english:
-            return clear_short_callout(item.segment)
+            if clear_short_callout(item.segment):
+                return True
+            if getattr(item.whisper_config_snapshot, "game_scene", "general") != "general":
+                from voxgo.game.short import eligible
+                remaining = self._last_transcription_finished_at + policy.weak_cooldown_seconds - now
+                return 0 < remaining <= .165 and eligible(item)
+            return False
         if not self._english_fast_item(item):
             return False
         from voxgo.asr.quiet_speech import can_wait_for_cooldown

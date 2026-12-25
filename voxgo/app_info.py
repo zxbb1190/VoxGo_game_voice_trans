@@ -1,5 +1,10 @@
+import sys
+
 APP_NAME = "VoxGo"
-APP_VERSION = "0.7.2"
+APP_VERSION = "0.7.3"
+TRIAL_VERSION = "0.7.3-beta.2"
+if getattr(sys, "_voxgo_game_trial", False):
+    APP_VERSION = TRIAL_VERSION
 APP_WEBSITE = "https://voxgo.cn/"
 GITHUB_REPOSITORY = "zxbb1190/VoxGo_game_voice_trans"
 GITHUB_URL = f"https://github.com/{GITHUB_REPOSITORY}"

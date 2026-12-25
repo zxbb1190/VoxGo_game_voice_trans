@@ -916,6 +916,7 @@ class VoxGoApp:
             on_shutdown_requested=self._request_shutdown,
             on_overlay_updated=self._on_overlay_updated,
         )
+        self._overlay.asr_updates = lambda: getattr(self._speech_recognizer, "model_updates", None)
         self._overlay.model_recovery_requested.connect(self._request_model_recovery)
         self._overlay.presentation_changed.connect(self._save_overlay_presentation)
         self._overlay.subtitle_mode_used.connect(lambda mode: self._analytics_call('record_subtitle_presented', mode))
@@ -1120,6 +1121,9 @@ class VoxGoApp:
                 errors.append(f"{name}: {exc}")
                 logger.warning("Shutdown cleanup failed for {}: {}", name, exc)
                 return False
+        updates = getattr(self._speech_recognizer, "model_updates", None)
+        if updates:
+            attempt("ASR downloads", updates.close)
         attempt("audio", self._audio.stop)
         monitors_remaining = []
         for monitor in getattr(self, "_shutdown_monitors", []):
@@ -1329,6 +1333,7 @@ class VoxGoApp:
                 self._notify_recognition_device_fallback,
                 inference_device_callback=lambda device: self._analytics_call("record_asr_device", device),
                 english_fast_path_used=lambda: self._analytics_call("record_english_fast_path", True, True),
+                model_ready_callback=self._speech_pipeline.request_model_preparation,
             )
             if getattr(self, '_reset_whisper_cache', False):
                 self._reset_whisper_cache = False
@@ -1420,6 +1425,9 @@ class VoxGoApp:
             return
         if self._speech_recognizer:
             try:
+                updates = getattr(self._speech_recognizer, "model_updates", None)
+                if updates:
+                    updates.close()
                 self._speech_recognizer.cleanup()
             except Exception:
                 self._notify_user(ui_text(self._ui_language(), "模型恢复", "Model recovery"), ui_text(self._ui_language(), "无法释放模型，请退出程序后重试。", "Could not release the model. Exit VoxGo and retry."), "错误")
@@ -1456,10 +1464,16 @@ class VoxGoApp:
         from PyQt5.QtCore import QTimer
 
         self._update_timer = QTimer(self._qt_app)
-        self._update_timer.timeout.connect(self._request_update_check)
+        self._update_timer.timeout.connect(self._periodic_updates)
         # Recheck the local deadline after sleep or manual checks. Only due checks go online.
         self._update_timer.start(60_000)
         QTimer.singleShot(1200, lambda: self._request_update_check(startup=True))
+
+    def _periodic_updates(self):
+        self._request_update_check()
+        updates = getattr(getattr(self, "_speech_recognizer", None), "model_updates", None)
+        if updates and self._backend_ready and not self._stopping:
+            updates.check_due()
 
     def _request_update_check(self, manual: bool = False, *, startup: bool = False):
         self._updates.request(bool(manual), self._overlay, lambda: self._stopping, startup=startup)
@@ -1679,6 +1693,15 @@ def _parse_args(argv=None):
     return args, remaining
 
 
+def _default_config_path():
+    # PyInstaller puts a script entry point at the bundle root. Keep a
+    # pre-existing portable config ahead of the packaged defaults.
+    path = PROJECT_ROOT / "config.json"
+    if not path.exists() and getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        path = Path(sys._MEIPASS) / "config.json"
+    return path
+
+
 def main(argv=None):
     args, qt_args = _parse_args(argv)
     if not claim_desktop():
@@ -1689,7 +1712,7 @@ def main(argv=None):
     config_path = None
     if args.config:
         config_path = str(resolve_benchmark_audio_path(args.config, PROJECT_ROOT))
-    default_config = PROJECT_ROOT / "config.json"
+    default_config = _default_config_path()
     if not config_path and default_config.exists():
         config_path = str(default_config)
 

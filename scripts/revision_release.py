@@ -46,6 +46,26 @@ def snapshot(root, base, revision, public_key):
                 public_key=public_key, files=files, fixed=fixed)
 
 
+def fixed_for_upgrade(source, target, product):
+    """Full installs keep their verified original Base. Only fresh installs get INT8."""
+    old, new = source['fixed'], target['fixed']
+    if (old == new or product != '0.7.3' or target['edition'] != 'full'
+            or source['base'] not in ('0.7.0', '0.7.1', '0.7.2')):
+        return new
+    from voxgo.asr.model_catalog import pinned_general
+
+    prefix = '_internal/.models/models--Systran--faster-whisper-base/'
+    legacy = {n: h for n, h in old.items() if n.startswith(prefix)}
+    # Digest of the five original protected entries in all three archived r0 inventories.
+    if digest_bytes(encoded(legacy)) != 'c3441f419bac58ca72b2f8867e864b2a4b6c37856c8270abbf5f214d7884966f':
+        return new
+    expected = {n: h for n, h in old.items() if n not in legacy}
+    expected.update({'_internal/.models/voxgo-asr/general/bundled/' + name: item['sha256']
+                     for name, item in pinned_general().files.items()})
+    # Any additional change (config, Small, unknown file, etc.) must still fail closed.
+    return old if new == expected else new
+
+
 def write_blob(root, changes, out):
     with tempfile.NamedTemporaryFile(dir=out, delete=False) as f:
         tmp = Path(f.name)
@@ -75,6 +95,7 @@ def build(root, sources, target_revision, key, out, product_version=None, app_on
         raise ValueError('Invalid minimum source revision')
     public = base64.b64encode(key.public_key().public_bytes_raw()).decode('ascii')
     target = snapshot(root, sources[0]['base'], target_revision, public)
+    target['fixed'] = fixed_for_upgrade(sources[0], target, product_version)
     if app_only:
         if product_version:
             raise ValueError('An application-only revision must use the existing product version')

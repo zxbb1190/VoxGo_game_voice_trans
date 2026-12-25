@@ -262,6 +262,7 @@ class SpeechSegment:
     voice_end_monotonic: float = 0.0
     # Count only observed trailing PCM, never queue lag, idle time or pre-roll.
     confirmed_silence_seconds: float = 0.0
+    game_window: tuple = field(default=(), repr=False, compare=False)
     # Opaque identity shared only by cumulative snapshots of one utterance.
     window: object = field(default=None, repr=False, compare=False)
     partial: bool = False
@@ -630,6 +631,12 @@ class SystemAudioCapture:
         self._adaptive_limit = {"english_incremental": 3.36, "english_adaptive_short": 3.6,
                                 "english_adaptive": 5.0}.get(strategy)
         self._incremental = strategy == "english_incremental"
+        self._game_cut = None
+        self._game_bytes = 0
+        if self._incremental and getattr(self.config, "game_scene", "general") != "general":
+            from voxgo.game.boundaries import BoundaryState
+            self._game_cut = BoundaryState()
+            self._adaptive_limit = 2.76
         self._window = None
         self._checkpoint = 0
         self._probe_debt_seconds = 0.0
@@ -1020,6 +1027,8 @@ class SystemAudioCapture:
         if cutoff <= self._discard_before:
             return 0
         self._discard_before = cutoff
+        if self._game_cut is not None:
+            self._game_cut = type(self._game_cut)()
         cleared = len(self._speech_buffer) + len(self._pre_roll_buffer)
         self._reset_speech_buffer()
         self._probe_debt_seconds = 0.0
@@ -1074,6 +1083,7 @@ class SystemAudioCapture:
             return self._handle_idle_timeout(time.monotonic())
 
         audio_data = b"".join(frames)
+        self._game_bytes += len(audio_data)
         self._last_audio_activity_at = time.monotonic()
         logger.debug(f'收到音频块: {len(audio_data)} 字节')
 
@@ -1367,6 +1377,9 @@ class SystemAudioCapture:
                 and self._speech_peak_rms >= self._energy_threshold + 6)
 
     def _offer_checkpoint(self, voiced):
+        if self._game_cut is not None:
+            self._checkpoint = 3
+            return
         # Reserve a long window first. Only pay for a draft if speech is
         # still sustained three capture blocks later. The final cut is
         # independent of whether the worker accepts a checkpoint.
@@ -1399,6 +1412,11 @@ class SystemAudioCapture:
         self._on_speech_callback(self._snapshot_speech("asr_checkpoint", partial=True))
 
     def _should_force_split(self):
+        if self._game_cut is not None:
+            from voxgo.game.boundaries import split_reason
+            reason = split_reason(self)
+            if reason:
+                return True, reason
         limit = self._max_speech_seconds
         if self._adaptive_limit and self._continuous_voice():
             limit = 5.0 if self._window is not None else self._adaptive_limit
@@ -1462,7 +1480,15 @@ class SystemAudioCapture:
         )
 
     def _emit_speech_buffer(self, reason: str) -> SpeechSegment:
+        if self._game_cut is not None and reason == "speech_reentry" and not self._game_cut.joined:
+            from voxgo.game.linkcut import joinable
+            if joinable(self):
+                self._game_cut.joined = True
+                return None
         segment = self._snapshot_speech(reason)
+        if self._game_cut is not None:
+            self._game_cut.joined = False
+            segment = self._game_cut.complete(segment, self._game_bytes)
         if self._probe_debt_seconds and self._continuous_voice():
             extra = max(0.0, segment.duration_seconds - self._max_speech_seconds
                         - self._silence_counter * self.config.chunk_duration_ms / 1000)

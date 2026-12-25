@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.patch_base_archive import restore
 from scripts.patch_distribution import publish as distribute
 from scripts.revision_release import build, FullReleaseRequired, verify_assets
-from scripts.transition_release import HISTORY, TRANSITION, first_revision, main_release_files, validate_plan
+from scripts.transition_release import BRIDGE, HISTORY, TRANSITION, first_revision, main_release_files, validate_plan
 from voxgo.app_info import APP_VERSION
 from voxgo.update.patch_sources import PATCH_REPO, VERSION, repository_for
 from voxgo.update.patches import EDITIONS, load_json
@@ -76,12 +76,12 @@ def prepare(product, packages, out):
         raise ValueError('Legacy releases and their existing routes must remain unchanged')
     plan = Path('docs/releases') / f'v{product}.patch-sources.json'
     if not plan.is_file():
-        if product == TRANSITION:
-            raise ValueError('Missing 0.7.2 transition plan')
+        if product in (TRANSITION, BRIDGE):
+            raise ValueError(f'Missing {product} transition plan')
         return
     configuration = json.loads(plan.read_text(encoding='utf-8'))
-    if product == TRANSITION:
-        validate_plan(configuration)
+    if product in (TRANSITION, BRIDGE):
+        validate_plan(configuration, product)
     # A fresh staging directory prevents a retried build from publishing a stale route.
     out.mkdir(parents=True, exist_ok=False)
     key = None
@@ -105,10 +105,10 @@ def prepare(product, packages, out):
             package = packages / f'VoxGo-v{product}-{edition}'
             prepared = prepare_edition(package, package.with_name(package.name + '.zip'), history, sources,
                                        key, out, product, minimum=minimum)
-            if not prepared and product == TRANSITION:
+            if not prepared and product in (TRANSITION, BRIDGE):
                 raise ValueError(f'Missing required transition route for {base}/{edition}')
-    if product == TRANSITION:
-        files = main_release_files(out)
+    if product in (TRANSITION, BRIDGE):
+        files = main_release_files(out, product)
         if os.environ.get('GITHUB_OUTPUT'):
             with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
                 print('transition_files<<END_FILES', *files, 'END_FILES', sep='\n', file=output)

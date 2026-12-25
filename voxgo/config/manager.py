@@ -39,6 +39,8 @@ def speech_snapshot(config):
         debug=deepcopy(config.debug),
         # Speech work needs the live deadline and language policy, never the key.
         translation=TranslationConfig(
+            game_scene=getattr(config.translation, "game_scene", "general"),
+            local_model=getattr(config.translation, "local_model", "opus-mt-en-zh"),
             provider=config.translation.provider, source_lang=config.translation.source_lang,
             target_lang=config.translation.target_lang, timeout_seconds=config.translation.timeout_seconds,
         ),
@@ -51,6 +53,7 @@ def translation_route(config):
         normalize_translation_provider(config.provider), config.api_key, config.model,
         config.endpoint, config.local_model, config.proxy_mode, config.proxy_host, config.proxy_port,
         config.subtitle_prompt, config.context_messages, config.incremental_subtitles,
+        getattr(config, "game_scene", "general"),
         config.max_concurrent_requests if config.provider == "openai_compatible" else None,
     )
 
@@ -83,6 +86,7 @@ class RuntimeSettings:
             language=(
                 source, speech.translation.target_lang, whisper.language,
                 whisper.active_model_size or whisper.model_size, bool(whisper.pure_english_environment),
+                getattr(whisper, "game_scene", "general"),
                 whisper.multilingual_asr_strategy if source in {"ja", "ko", "ru"} else "",
             ),
             audio=audio_runtime_signature(config),
